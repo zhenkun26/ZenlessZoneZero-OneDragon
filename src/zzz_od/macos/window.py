@@ -6,8 +6,9 @@ import io
 import os
 import subprocess
 import tempfile
+import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -66,6 +67,8 @@ class Viewport:
     content: Rect
     width: int
     height: int
+    # AX 只提供布局。采集和输入另绑定 Quartz 窗口号，使同位置换窗也能使旧动作失效。
+    window_id: int | None = None
 
     def point(self, pos: Point) -> tuple[int, int] | None:
         if not (0 <= pos.x < self.width and 0 <= pos.y < self.height):
@@ -126,6 +129,7 @@ def _application():
 def _window_id(view: Viewport) -> int | None:
     # 台前调度会给同一个窗口号返回变形缩略图。外框也必须和 AX 匹配。
     flags = cg.kCGWindowListOptionOnScreenOnly | cg.kCGWindowListExcludeDesktopElements
+    match: int | None = None
     for item in cg.CGWindowListCopyWindowInfo(flags, 0) or ():
         if item['kCGWindowOwnerPID'] != view.pid or item['kCGWindowLayer'] != 0:
             continue
@@ -134,8 +138,19 @@ def _window_id(view: Viewport) -> int | None:
             Rect(b['X'], b['Y'], b['X'] + b['Width'], b['Y'] + b['Height'])
             == view.frame
         ):
-            return int(item['kCGWindowNumber'])
-    return None
+            # 同位置存在多个候选时，列表顺序无法证明哪个窗口对应 AX 的内容区。
+            if match is not None:
+                return None
+            match = int(item.get('kCGWindowNumber') or 0)
+            if match <= 0:
+                return None
+    return match
+
+
+def _identified(view: Viewport | None) -> Viewport | None:
+    if view is None or (wid := _window_id(view)) is None:
+        return None
+    return replace(view, window_id=wid)
 
 
 class CloudWindow:
@@ -143,7 +158,12 @@ class CloudWindow:
 
     def __init__(self, width: int, height: int):
         self.width, self.height = width, height
-        self._last_frame: tuple[Viewport, float] | None = None
+        self._frame_lock: threading.Lock = threading.Lock()
+        self._frame_epoch: int = 0
+        # 帧过期或正在刷新时，旧目标仍约束输入，只有成功取到新窗口的帧才能切换。
+        self._confirmed_view: Viewport | None = None
+        self._captured_at: float | None = None
+        self._awaiting_capture: bool = False
 
     def _layout(self, *, foreground=False) -> Viewport | None:
         app = _application()
@@ -198,22 +218,48 @@ class CloudWindow:
     def layout(self, *, foreground=False) -> Viewport | None:
         with objc.autorelease_pool():
             view = self._layout(foreground=foreground)
-            if foreground and view is not None and _window_id(view) is None:
-                return None
-            return view
+            return _identified(view) if foreground else view
+
+    def _invalidate_locked(self) -> None:
+        # 截图进程可能阻塞。只锁缓存，失焦时不等进程退出就能撤销在途截图。
+        self._captured_at = None
+        self._frame_epoch += 1
+
+    def _recent_locked(self) -> bool:
+        # 本机取图成功的时间只能限制缓存时长，不能证明云端视频仍在更新。
+        return self._captured_at is not None and time.monotonic() - self._captured_at < 0.6
 
     def input_view(self) -> Viewport | None:
         """系统焦点、内容区和近期有效画面同时匹配时，允许注入动作。"""
+        with self._frame_lock:
+            epoch = self._frame_epoch
         view = self.layout(foreground=True)
-        if view is None:
-            self._last_frame = None
+        with self._frame_lock:
+            if epoch != self._frame_epoch:
+                return None
+            if view is None:
+                self._invalidate_locked()
+                return None
+            if self._awaiting_capture:
+                return None
+            if self._confirmed_view is not None and self._confirmed_view != view:
+                # 先让业务层重新取图，不能在旧动作校验期间无声切换目标。
+                self._invalidate_locked()
+                self._awaiting_capture = True
+                return None
+            if self._recent_locked():
+                return view
+        if self.capture(refresh=(view, epoch)) is None:
             return None
-        recent = self._last_frame
-        if recent and recent[0] == view and time.monotonic() - recent[1] < 0.6:
+        current = self.layout(foreground=True)
+        with self._frame_lock:
+            # 本次刷新只推进一次代次。迟到的校验不得使用或清空其他批次的帧。
+            if self._frame_epoch != epoch + 1:
+                return None
+            if current != view or not self._recent_locked():
+                self._invalidate_locked()
+                return None
             return view
-        if self.capture() is None or self.layout(foreground=True) != view:
-            return None
-        return view
 
     @property
     def is_win_active(self) -> bool:
@@ -313,16 +359,27 @@ class CloudWindow:
             except (subprocess.SubprocessError, OSError, ImageCms.PyCMSError):
                 return None
 
-    def capture(self) -> np.ndarray | None:
-        """只截取对应窗口，对输入和截图使用相同的前后布局校验。"""
-        self._last_frame = None
+    def capture(self, *, refresh: tuple[Viewport, int] | None = None) -> np.ndarray | None:
+        """输入校验触发的刷新必须沿用 input_view 采样的前台目标与代次。"""
+        with self._frame_lock:
+            if refresh is not None and self._frame_epoch != refresh[1]:
+                return None
+            self._invalidate_locked()
+            epoch = self._frame_epoch
         with objc.autorelease_pool():
-            view = self._layout()
-            if view is None or (wid := _window_id(view)) is None:
+            view = _identified(self._layout())
+            if view is None or view.window_id is None:
                 return None
-            frame = self._capture_png(view, wid)
-            if self._layout() != view:
+            # AXWindows 排在最前面的窗口未必是 AXFocusedWindow。
+            if refresh is not None and view != refresh[0]:
                 return None
-            if frame is not None:
-                self._last_frame = view, time.monotonic()
+            frame = self._capture_png(view, view.window_id)
+            if frame is None or _identified(self._layout()) != view:
+                return None
+        with self._frame_lock:
+            if self._frame_epoch != epoch:
+                return None
+            self._confirmed_view = view
+            self._captured_at = time.monotonic()
+            self._awaiting_capture = False
             return frame

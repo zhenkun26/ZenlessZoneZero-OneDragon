@@ -1,0 +1,177 @@
+三版本对照。首行依次为版本、断言失败数、用例错误数。已将绝对路径替换为版本名。
+冻结版 17 0
+test_old_timer (fixture.InputTests.test_old_timer) ... FAIL
+test_check_then_reset (fixture.InputTests.test_check_then_reset) ... FAIL
+test_mouse_and_alt_held_by_new_action (fixture.InputTests.test_mouse_and_alt_held_by_new_action) ... 
+  test_mouse_and_alt_held_by_new_action (fixture.InputTests.test_mouse_and_alt_held_by_new_action) (alt=False) ... FAIL
+  test_mouse_and_alt_held_by_new_action (fixture.InputTests.test_mouse_and_alt_held_by_new_action) (alt=True) ... FAIL
+test_old_drag (fixture.InputTests.test_old_drag) ... FAIL
+test_alias_conflict (fixture.InputTests.test_alias_conflict) ... FAIL
+test_editor_changed_from_none (fixture.InputTests.test_editor_changed_from_none) ... FAIL
+test_pause_before_return (fixture.InputTests.test_pause_before_return) ... FAIL
+test_combo_aborted (fixture.InputTests.test_combo_aborted) ... FAIL
+test_release_failure (fixture.InputTests.test_release_failure) ... FAIL
+test_alt_focus_loss_before_cursor_move (fixture.InputTests.test_alt_focus_loss_before_cursor_move) ... FAIL
+test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) ... 
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='click') ... FAIL
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='scroll') ... FAIL
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='move') ... FAIL
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='relative') ... FAIL
+test_partial_motion_does_not_resume_after_reset (fixture.InputTests.test_partial_motion_does_not_resume_after_reset) ... 
+  test_partial_motion_does_not_resume_after_reset (fixture.InputTests.test_partial_motion_does_not_resume_after_reset) (action='转向') ... FAIL
+  test_partial_motion_does_not_resume_after_reset (fixture.InputTests.test_partial_motion_does_not_resume_after_reset) (action='滚轮') ... FAIL
+
+
+旧候选 16 0
+test_old_timer (fixture.InputTests.test_old_timer) ... ok
+test_check_then_reset (fixture.InputTests.test_check_then_reset) ... FAIL
+test_mouse_and_alt_held_by_new_action (fixture.InputTests.test_mouse_and_alt_held_by_new_action) ... 
+  test_mouse_and_alt_held_by_new_action (fixture.InputTests.test_mouse_and_alt_held_by_new_action) (alt=False) ... FAIL
+  test_mouse_and_alt_held_by_new_action (fixture.InputTests.test_mouse_and_alt_held_by_new_action) (alt=True) ... FAIL
+test_old_drag (fixture.InputTests.test_old_drag) ... FAIL
+test_alias_conflict (fixture.InputTests.test_alias_conflict) ... FAIL
+test_editor_changed_from_none (fixture.InputTests.test_editor_changed_from_none) ... FAIL
+test_pause_before_return (fixture.InputTests.test_pause_before_return) ... FAIL
+test_combo_aborted (fixture.InputTests.test_combo_aborted) ... FAIL
+test_release_failure (fixture.InputTests.test_release_failure) ... FAIL
+test_alt_focus_loss_before_cursor_move (fixture.InputTests.test_alt_focus_loss_before_cursor_move) ... FAIL
+test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) ... 
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='click') ... FAIL
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='scroll') ... FAIL
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='move') ... FAIL
+  test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) (action='relative') ... FAIL
+test_partial_motion_does_not_resume_after_reset (fixture.InputTests.test_partial_motion_does_not_resume_after_reset) ... 
+  test_partial_motion_does_not_resume_after_reset (fixture.InputTests.test_partial_motion_does_not_resume_after_reset) (action='转向') ... FAIL
+  test_partial_motion_does_not_resume_after_reset (fixture.InputTests.test_partial_motion_does_not_resume_after_reset) (action='滚轮') ... FAIL
+
+
+本次工作树 0 0
+test_old_timer (fixture.InputTests.test_old_timer) ... ok
+test_check_then_reset (fixture.InputTests.test_check_then_reset) ... ok
+test_mouse_and_alt_held_by_new_action (fixture.InputTests.test_mouse_and_alt_held_by_new_action) ... ok
+test_old_drag (fixture.InputTests.test_old_drag) ... ok
+test_alias_conflict (fixture.InputTests.test_alias_conflict) ... ok
+test_editor_changed_from_none (fixture.InputTests.test_editor_changed_from_none) ... ok
+test_pause_before_return (fixture.InputTests.test_pause_before_return) ... ok
+test_combo_aborted (fixture.InputTests.test_combo_aborted) ... ok
+test_release_failure (fixture.InputTests.test_release_failure) ... ok
+test_alt_focus_loss_before_cursor_move (fixture.InputTests.test_alt_focus_loss_before_cursor_move) ... ok
+test_competing_pointer_actions_cannot_turn_click_into_drag (fixture.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) ... ok
+test_partial_motion_does_not_resume_after_reset (fixture.InputTests.test_partial_motion_does_not_resume_after_reset) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.022s
+
+OK
+
+
+当前版本白名单，Linux Python 3.12.16，退出码 0。
+[1/1] test_input_interleavings
+test_alias_conflict (__main__.InputTests.test_alias_conflict) ... ok
+test_alt_focus_loss_before_cursor_move (__main__.InputTests.test_alt_focus_loss_before_cursor_move) ... ok
+test_bounded_orders (__main__.InputTests.test_bounded_orders) ... ok
+test_cancelled_shortcut_does_not_claim_success (__main__.InputTests.test_cancelled_shortcut_does_not_claim_success) ... ok
+test_check_then_reset (__main__.InputTests.test_check_then_reset) ... ok
+test_combo_aborted (__main__.InputTests.test_combo_aborted) ... ok
+test_competing_pointer_actions_cannot_turn_click_into_drag (__main__.InputTests.test_competing_pointer_actions_cannot_turn_click_into_drag) ... ok
+test_drag_reacquire_in_release_wait (__main__.InputTests.test_drag_reacquire_in_release_wait) ... ok
+test_editor_changed_from_none (__main__.InputTests.test_editor_changed_from_none) ... ok
+test_failed_explicit_release_drains_peers (__main__.InputTests.test_failed_explicit_release_drains_peers) ... ok
+test_late_capture_must_not_drain_new_owner (__main__.InputTests.test_late_capture_must_not_drain_new_owner) ... ok
+test_mouse_and_alt_held_by_new_action (__main__.InputTests.test_mouse_and_alt_held_by_new_action) ... ok
+test_old_drag (__main__.InputTests.test_old_drag) ... ok
+test_old_explicit_release_after_new_owner (__main__.InputTests.test_old_explicit_release_after_new_owner) ... ok
+test_old_timer (__main__.InputTests.test_old_timer) ... ok
+test_oracle_rejects_missing_and_extra_up (__main__.InputTests.test_oracle_rejects_missing_and_extra_up) ... ok
+test_partial_motion_does_not_resume_after_reset (__main__.InputTests.test_partial_motion_does_not_resume_after_reset) ... ok
+test_pause_before_return (__main__.InputTests.test_pause_before_return) ... ok
+test_preview_started_during_pause_is_stale_after_resume (__main__.InputTests.test_preview_started_during_pause_is_stale_after_resume) ... ok
+test_release_failure (__main__.InputTests.test_release_failure) ... ok
+test_reset_callback_cannot_clobber_new_movement (__main__.InputTests.test_reset_callback_cannot_clobber_new_movement) ... ok
+test_stop_and_reopen (__main__.InputTests.test_stop_and_reopen) ... ok
+test_text_release_failure_latches (__main__.InputTests.test_text_release_failure_latches) ... ok
+test_timers_crossing_preview_and_pause (__main__.InputTests.test_timers_crossing_preview_and_pause)
+两个真实线程，遍历 T(旧计时结束)、B<C(预览开始/失败)、P<R<N 的全部交错。 ... ok
+test_unpaired_release_does_not_silently_transfer_ownership (__main__.InputTests.test_unpaired_release_does_not_silently_transfer_ownership) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 0.069s
+
+OK
+[1/1] test_run_lifecycle
+test_activation_alone_cannot_resume_or_replay_old_focus_loss (__main__.RunLifecycle.test_activation_alone_cannot_resume_or_replay_old_focus_loss) ... ok
+test_cancel_queued_before_worker_starts (__main__.RunLifecycle.test_cancel_queued_before_worker_starts) ... ok
+test_controller_construction_does_not_block_shutdown (__main__.RunLifecycle.test_controller_construction_does_not_block_shutdown) ... ok
+test_default_factory_still_uses_original_context (__main__.RunLifecycle.test_default_factory_still_uses_original_context) ... ok
+test_duplicate_submit_during_init_and_until_worker_exit (__main__.RunLifecycle.test_duplicate_submit_during_init_and_until_worker_exit) ... ok
+test_fault_latches_and_refuses_takeover (__main__.RunLifecycle.test_fault_latches_and_refuses_takeover) ... ok
+test_late_pause_cannot_release_new_input (__main__.RunLifecycle.test_late_pause_cannot_release_new_input) ... ok
+test_new_generation_invalidates_pending_resume (__main__.RunLifecycle.test_new_generation_invalidates_pending_resume) ... ok
+test_no_ambient_global_input (__main__.RunLifecycle.test_no_ambient_global_input) ... ok
+test_old_child_first_input_after_next_start (__main__.RunLifecycle.test_old_child_first_input_after_next_start)
+旧子线程从未碰过输入通道，故只检查“动作开始时的代次”挡不住它。 ... ok
+test_open_before_dispatch_and_no_notification_on_failed_resume (__main__.RunLifecycle.test_open_before_dispatch_and_no_notification_on_failed_resume) ... ok
+test_recovery_failure_stops_and_refuses_new_work (__main__.RunLifecycle.test_recovery_failure_stops_and_refuses_new_work) ... ok
+test_resume_revalidates_window_before_opening (__main__.RunLifecycle.test_resume_revalidates_window_before_opening) ... ok
+test_second_focus_loss_revokes_inflight_resume (__main__.RunLifecycle.test_second_focus_loss_revokes_inflight_resume) ... ok
+test_shared_pool_closed_before_start_disables_input (__main__.RunLifecycle.test_shared_pool_closed_before_start_disables_input) ... ok
+test_shutdown_before_worker_finishes (__main__.RunLifecycle.test_shutdown_before_worker_finishes) ... ok
+test_stop_during_window_check_cancels_resume_request (__main__.RunLifecycle.test_stop_during_window_check_cancels_resume_request) ... ok
+test_timeout_does_not_occupy_slot (__main__.RunLifecycle.test_timeout_does_not_occupy_slot) ... ok
+test_unconfirmed_prior_release_cannot_be_reported_complete (__main__.RunLifecycle.test_unconfirmed_prior_release_cannot_be_reported_complete) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.222s
+
+OK
+[1/1] test_window_identity
+test_collision_and_null_id_refuse_capture (__main__.TestWindowIdentity.test_collision_and_null_id_refuse_capture) ... ok
+test_focused_window_must_be_the_window_captured (__main__.TestWindowIdentity.test_focused_window_must_be_the_window_captured) ... ok
+test_implicit_refresh_cannot_adopt_another_window (__main__.TestWindowIdentity.test_implicit_refresh_cannot_adopt_another_window) ... ok
+test_inflight_capture_preserves_last_confirmed_identity (__main__.TestWindowIdentity.test_inflight_capture_preserves_last_confirmed_identity) ... ok
+test_late_capture_cannot_undo_focus_loss (__main__.TestWindowIdentity.test_late_capture_cannot_undo_focus_loss) ... ok
+test_slow_foreground_recheck_rejects_expired_frame (__main__.TestWindowIdentity.test_slow_foreground_recheck_rejects_expired_frame) ... ok
+test_superseded_refresh_never_erases_a_newer_frame (__main__.TestWindowIdentity.test_superseded_refresh_never_erases_a_newer_frame) ... ok
+test_swap_after_capture_requires_new_observation (__main__.TestWindowIdentity.test_swap_after_capture_requires_new_observation) ... ok
+test_swap_during_capture_discards_frame (__main__.TestWindowIdentity.test_swap_during_capture_discards_frame) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.044s
+
+OK
+[1/1] test_focus_watch
+test_init_failure_cleans_previous_observers (__main__.FocusTests.test_init_failure_cleans_previous_observers) ... ok
+test_only_target_can_request_transition (__main__.FocusTests.test_only_target_can_request_transition) ... ok
+test_registration_failure_prevents_controller_publication (__main__.FocusTests.test_registration_failure_prevents_controller_publication) ... ok
+test_session_end_and_sleep_stop (__main__.FocusTests.test_session_end_and_sleep_stop) ... ok
+test_unregister_and_ignore_late_callback (__main__.FocusTests.test_unregister_and_ignore_late_callback) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.005s
+
+OK
+[1/1] test_action_budget
+test_battle_and_restore_share_one_retry (__main__.TestActionBudget.test_battle_and_restore_share_one_retry) ... ok
+test_disallow_escalation_and_unsupported_costs (__main__.TestActionBudget.test_disallow_escalation_and_unsupported_costs) ... ok
+test_receipt_loss_blocks_all_routes_and_survives_restart (__main__.TestActionBudget.test_receipt_loss_blocks_all_routes_and_survives_restart) ... ok
+test_simultaneous_claimants_only_one_reservation (__main__.TestActionBudget.test_simultaneous_claimants_only_one_reservation) ... ok
+test_timeout_is_not_refreshed_by_reopen (__main__.TestActionBudget.test_timeout_is_not_refreshed_by_reopen) ... ok
+test_total_attempt_cap_counts_confirmed_failures (__main__.TestActionBudget.test_total_attempt_cap_counts_confirmed_failures) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.010s
+
+OK
+[1/1] test_probe_cloud_window
+test_capture_requires_single_window_filter_and_complete_frame (__main__.ProbeTests.test_capture_requires_single_window_filter_and_complete_frame) ... ok
+test_change_during_or_between_captures_stops_immediately (__main__.ProbeTests.test_change_during_or_between_captures_stops_immediately) ... ok
+test_exact_owner_and_no_geometry_fallback (__main__.ProbeTests.test_exact_owner_and_no_geometry_fallback) ... ok
+test_must_opt_in_and_pin_target_before_accessing_frameworks (__main__.ProbeTests.test_must_opt_in_and_pin_target_before_accessing_frameworks) ... ok
+test_offscreen_does_not_imply_minimized (__main__.ProbeTests.test_offscreen_does_not_imply_minimized) ... ok
+test_sample_output_does_not_leak_pixels_or_claim_activity (__main__.ProbeTests.test_sample_output_does_not_leak_pixels_or_claim_activity) ... ok
+test_sample_pipeline_ignores_padding_and_releases_the_buffer (__main__.ProbeTests.test_sample_pipeline_ignores_padding_and_releases_the_buffer) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.008s
+
+OK

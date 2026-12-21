@@ -1,8 +1,9 @@
-"""Cocoa 桌面进程的权限展示和快捷键监听。"""
+"""Cocoa 桌面进程的权限展示和前台生命周期。"""
 
 from concurrent.futures import Future
 from threading import Lock, current_thread, main_thread
 
+import AppKit
 from PySide6.QtCore import QCoreApplication, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
@@ -14,7 +15,9 @@ from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
 from zzz_od.gui.view.setting.setting_game_interface import SettingGameInterface
 from zzz_od.macos.context import MacCloudContext
+from zzz_od.macos.focus_watch import FocusWatch
 from zzz_od.macos.permissions import describe_permissions, read_permissions
+from zzz_od.macos.window import BUNDLE_ID
 
 _PRIVACY_PANES = {
     '辅助功能': 'Privacy_Accessibility',
@@ -28,6 +31,19 @@ class MacDesktopContext(MacCloudContext):
     def __init__(self):
         super().__init__()
         self._listener_lock = Lock()
+        self._focus_watch: FocusWatch | None = None
+
+    def init_controller(self) -> None:
+        # 父类在启动常规监听器前就会发布 ready，先完成失焦保护注册。
+        self._ensure_focus_watch()
+        super().init_controller()
+
+    def _ensure_focus_watch(self) -> None:
+        with self._listener_lock:
+            if self._btn_listener_closed:
+                raise RuntimeError('应用已退出，拒绝重新注册观察器')
+            if self._focus_watch is None:
+                self._focus_watch = FocusWatch(AppKit, self.run_context, BUNDLE_ID)
 
     def create_pc_controller(self):
         # 仅 pynput 构造时读取 Carbon 键盘布局需要主线程。OCR 下载确认必须在后台等待。
@@ -60,18 +76,19 @@ class MacDesktopContext(MacCloudContext):
         # Cocoa 启动时尝试建立一个未授权的系统事件监听会弹出系统对话框。
         permissions = read_permissions()
         log.info('桌面界面权限　%s', describe_permissions(permissions))
-        self.enable_authorized_listener(permissions)
+        if not self._btn_listener_closed:
+            self._ensure_focus_watch()
 
-    def enable_authorized_listener(self, permissions: dict[str, bool]) -> bool:
-        allowed = permissions['辅助功能'] and permissions['输入监控']
-        if allowed and self.ready_for_application:
-            # 后台初始化和设置页刷新都可能首次启动同一个监听器。
-            with self._listener_lock:
-                super()._start_btn_listener()
-        return allowed
+    @staticmethod
+    def can_record_key(permissions: dict[str, bool]) -> bool:
+        # 只允许用户点选具体键位时临时录制，刷新权限不能启动常驻监听。
+        return permissions['辅助功能'] and permissions['输入监控']
 
     def _stop_btn_listener(self) -> None:
         with self._listener_lock:
+            if self._focus_watch is not None:
+                self._focus_watch.close()
+                self._focus_watch = None
             super()._stop_btn_listener()
 
 
@@ -92,8 +109,9 @@ class MacSettingEnvInterface(SettingEnvInterface):
 
     def on_interface_shown(self) -> None:
         super().on_interface_shown()
-        self.key_group.setEnabled(self.ctx.enable_authorized_listener(read_permissions()))
-        self.help_opt.setContent('脚本按键需要辅助功能和输入监控，可在「游戏设置」查看授权。')
+        self.key_group.setEnabled(False)
+        self.key_group.hide()
+        self.help_opt.setContent('全局快捷键已关闭。请用应用内按钮暂停或停止。点击恢复后请切回游戏，再次点击可取消。')
 
 
 class MacSettingGameInterface(SettingGameInterface):
@@ -129,7 +147,7 @@ class DesktopPermissionCard(PushSettingCard):
         self.setContent(describe_permissions(permissions))
         self.pane = next((_PRIVACY_PANES[k] for k, v in permissions.items() if not v), None)
         self.privacy_button.setVisible(self.pane is not None)
-        self.key_recording_available.emit(self.ctx.enable_authorized_listener(permissions))
+        self.key_recording_available.emit(self.ctx.can_record_key(permissions))
 
     def _open_privacy(self):
         if self.pane:

@@ -111,7 +111,7 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         self._btn_listener_closed: bool = False
 
         # 注册应用
-        self.run_context: ApplicationRunContext = ApplicationRunContext(self)
+        self.run_context: ApplicationRunContext = self._create_run_context()
         self.app_group_manager: ApplicationGroupManager = ApplicationGroupManager(self)
 
         self.push_service: PushService = PushService(self)
@@ -124,6 +124,10 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         self._registration_refresh_listening: bool = False
         self._application_registered: bool = False  # 应用是否注册完毕
         self.ready_for_application: bool = False  # 初始化完成 可以运行应用了
+
+    def _create_run_context(self) -> ApplicationRunContext:
+        """允许平台在同步切换运行状态时管理输入，默认行为保持不变。"""
+        return ApplicationRunContext(self)
 
     #------------------- 需要懒加载的都使用 @cached_property -------------------#
 
