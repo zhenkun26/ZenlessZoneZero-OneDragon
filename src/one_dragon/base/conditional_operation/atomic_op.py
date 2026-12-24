@@ -1,3 +1,40 @@
+from __future__ import annotations
+
+import time
+from concurrent.futures import CancelledError
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from threading import Event
+
+
+_interrupt: ContextVar[Event | None] = ContextVar('atomic_interrupt', default=None)
+
+
+@contextmanager
+def interruptible(cancelled: Event) -> Iterator[None]:
+    """取消凭据属于这次执行，不能保存在跨场景复用的原子指令对象上。"""
+    token = _interrupt.set(cancelled)
+    try:
+        yield
+    finally:
+        _interrupt.reset(token)
+
+
+def wait_interruptible(seconds: float, fallback: Event | None = None) -> None:
+    cancelled = _interrupt.get()
+    if cancelled is not None:
+        if cancelled.wait(seconds):
+            raise CancelledError
+    elif fallback is not None:
+        fallback.wait(seconds)
+    else:
+        time.sleep(seconds)
+
+
 class AtomicOp:
 
     def __init__(self, op_name: str, async_op: bool = False):

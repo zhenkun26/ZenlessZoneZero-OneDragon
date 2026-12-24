@@ -2872,6 +2872,38 @@
     - 430
     - 1260
     - 570
+  - area_name: 集卡兑换
+    area_type: text
+    id_mark: true
+    pc_rect:
+    - 1280
+    - 840
+    - 1495
+    - 922
+    text: 集卡兑换
+    lcs_percent: 1.0
+  - area_name: 今日已领取
+    area_type: text
+    pc_rect:
+    - 1205
+    - 930
+    - 1550
+    - 1000
+    text: 今日已领取同类型奖励
+    lcs_percent: 1.0
+  - area_name: 返回
+    area_type: template
+    id_mark: true
+    pc_rect:
+    - 82
+    - 13
+    - 150
+    - 90
+    template_sub_dir: menu
+    template_id: back
+    template_match_threshold: 0.7
+    goto_list:
+    - 大世界-普通
 - screen_id: intel_board
   screen_name: 情报板
   app_id: intel_board
@@ -4226,6 +4258,45 @@
     - 90
     - 1920
     - 930
+  - area_name: 传送询问
+    area_type: text
+    pc_rect:
+    - 754
+    - 465
+    - 1166
+    - 569
+    text: 是否传送至该地点？
+    lcs_percent: 0.9
+  - area_name: 传送取消
+    area_type: text
+    pc_rect:
+    - 726
+    - 600
+    - 918
+    - 652
+    text: 取消
+    lcs_percent: 1.0
+  - area_name: 传送装饰区
+    area_type: none
+    pc_rect:
+    - 250
+    - 445
+    - 665
+    - 577
+  - area_name: 传送点卡片
+    area_type: none
+    pc_rect:
+    - 70
+    - 940
+    - 1848
+    - 1060
+  - area_name: 传送背景徽标
+    area_type: none
+    pc_rect:
+    - 1261
+    - 710
+    - 1608
+    - 870
 - screen_id: matrix_action_team_select
   screen_name: 迷失之地-矩阵行动-编队选择
   app_id: lost_void
@@ -4807,6 +4878,24 @@
     template_sub_dir: normal_world
     template_id: preset_config
     template_match_threshold: 0.7
+  - area_name: 交互-吼吼先生
+    area_type: text
+    pc_rect:
+    - 685
+    - 88
+    - 1240
+    - 196
+    text: 吼吼先生
+    lcs_percent: 1.0
+  - area_name: 饼铺签到标志
+    area_type: text
+    pc_rect:
+    - 982
+    - 159
+    - 1570
+    - 291
+    text: CHECKIN
+    lcs_percent: 1.0
 - screen_id: normal_world_investigation
   screen_name: 大世界-勘域
   pc_alt: true
@@ -5286,6 +5375,42 @@
     - 800
     - 1040
     - 840
+  - area_name: 经营问题
+    area_type: text
+    pc_rect:
+    - 398
+    - 884
+    - 1516
+    - 990
+    text: 录像店一切顺利，要查看具体的经营状况吗？
+    lcs_percent: 1.0
+  - area_name: 查看经营状况
+    area_type: text
+    pc_rect:
+    - 1438
+    - 617
+    - 1914
+    - 699
+    text: 查看经营状况
+    lcs_percent: 1.0
+  - area_name: 暂时不用
+    area_type: text
+    pc_rect:
+    - 1438
+    - 704
+    - 1914
+    - 788
+    text: 暂时不用
+    lcs_percent: 1.0
+  - area_name: 留言信息
+    area_type: text
+    pc_rect:
+    - 761
+    - 390
+    - 1014
+    - 460
+    text: 留言信息
+    lcs_percent: 1.0
 - screen_id: restore_charge
   screen_name: 恢复电量
   pc_alt: false

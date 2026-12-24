@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import threading
-import time
 from collections.abc import Callable
 from enum import IntEnum, StrEnum
 from typing import TYPE_CHECKING
 
-from one_dragon.base.conditional_operation.atomic_op import AtomicOp
+from one_dragon.base.conditional_operation.atomic_op import AtomicOp, wait_interruptible
 from one_dragon.base.conditional_operation.operation_def import OperationDef
 from zzz_od.auto_battle.auto_battle_state import BattleStateEnum
 
@@ -90,27 +89,28 @@ class AtomicBtnCommon(AtomicOp):
         else:
             raise ValueError(f'非法按键 {self.btn_name}')
 
-    def execute(self):
+    def execute(self) -> None:
         with self._update_lock:
             if self._status != BtnRunStatus.WAIT:
                 return
             self._status = BtnRunStatus.RUNNING
 
-        for _i in range(self.repeat_times):
-            if self._status != BtnRunStatus.RUNNING:
-                break
+        try:
+            for _i in range(self.repeat_times):
+                if self._status != BtnRunStatus.RUNNING:
+                    break
 
-            if self._status == BtnRunStatus.RUNNING and self.pre_delay > 0:
-                time.sleep(self.pre_delay)
+                if self._status == BtnRunStatus.RUNNING and self.pre_delay > 0:
+                    wait_interruptible(self.pre_delay)
 
-            if self._status == BtnRunStatus.RUNNING:
-                self._method(press=self.is_press, press_time=self.press_time, release=self.is_release)
+                if self._status == BtnRunStatus.RUNNING:
+                    self._method(press=self.is_press, press_time=self.press_time, release=self.is_release)
 
-            if self._status == BtnRunStatus.RUNNING and self.post_delay > 0:
-                time.sleep(self.post_delay)
-
-        with self._update_lock:
-            self._status = BtnRunStatus.WAIT
+                if self._status == BtnRunStatus.RUNNING and self.post_delay > 0:
+                    wait_interruptible(self.post_delay)
+        finally:
+            with self._update_lock:
+                self._status = BtnRunStatus.WAIT
 
     def stop(self) -> None:
         with self._update_lock:

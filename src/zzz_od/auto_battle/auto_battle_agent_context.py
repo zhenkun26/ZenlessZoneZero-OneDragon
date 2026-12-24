@@ -16,6 +16,8 @@ from one_dragon.utils import cal_utils, cv2_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.agent_state import agent_state_checker
 from zzz_od.auto_battle.auto_battle_state import BattleStateEnum
+from zzz_od.auto_battle.avatar_match import match_aligned_avatar
+from zzz_od.auto_battle.battle_checks import committing_result
 from zzz_od.game_data.agent import (
     Agent,
     AgentEnum,
@@ -350,6 +352,8 @@ class AutoBattleAgentContext:
         # 上一次识别的时间
         self._last_check_agent_time: float = 0
         self._last_switch_agent_time: float = 0
+        if getattr(self.ctx, 'mac_native_battle', False) is True:
+            self._last_ultimate_time = 0
 
     def get_possible_agent_list(self) -> list[tuple[Agent, str | None]] | None:
         """
@@ -383,29 +387,33 @@ class AutoBattleAgentContext:
             self._last_check_agent_time = screenshot_time
 
             screen_agent_list = self._check_agent_in_parallel(screen)
-            if self._should_force_check_all_agents(screen_agent_list):
-                self.team_info.request_check_all_agents()
-                self._last_check_agent_time = 0
+            with committing_result() as current:
+                if not current:
+                    return
+                if self._should_force_check_all_agents(screen_agent_list):
+                    self.team_info.request_check_all_agents()
+                    self._last_check_agent_time = 0
 
             energy_state_list, special_state_list, ultimate_state_list, other_state_list = self._check_all_agent_state(screen, screenshot_time, screen_agent_list)
 
             update_state_record_list = []
             # 尝试更新代理人列表 成功的话 更新状态记录
-            if self.team_info.update_agent_list(
+            with committing_result() as current:
+                if not current:
+                    return
+                updated = self.team_info.update_agent_list(
                     screen_agent_list,
                     [(i.value if i is not None else 0) for i in energy_state_list],
                     [(i.value if i is not None else 0) for i in special_state_list],
                     [(i.value if i is not None else 0) for i in ultimate_state_list],
-                    screenshot_time):
+                    screenshot_time,
+                )
+                if updated:
+                    # 生成角色记录也会更新终结技冷却，必须与队伍名单一起校验并写回。
+                    update_state_record_list.extend(self._get_agent_state_records(screenshot_time))
+                    update_state_record_list.extend(other_state_list)
 
-                for i in self._get_agent_state_records(screenshot_time):
-                    update_state_record_list.append(i)
-
-                # 只有代理人列表更新成功 本次识别的状态才可用
-                for i in other_state_list:
-                    update_state_record_list.append(i)
-
-            self.ctx.auto_battle_context.state_record_service.batch_update_states(update_state_record_list)
+                self.ctx.auto_battle_context.state_record_service.batch_update_states(update_state_record_list)
         except Exception:
             log.error('识别画面角色失败', exc_info=True)
         finally:
@@ -455,13 +463,19 @@ class AutoBattleAgentContext:
             for i in range(4):
                 should_check[i] = True
 
+        # 三人队已有完整后排时，双人队的重叠候选不参与决策。空槽做全量搜索反而最慢。
+        defer_pair = self._fast_avatars and all(should_check)
+        if defer_pair:
+            should_check[3] = False
         for i in range(4):
             if should_check[i]:
                 future_list.append(_battle_agent_context_executor.submit(self._match_agent_in, area_img[i], i == 0, possible_agents, area_rect[i]))
             else:
                 future_list.append(None)
 
-        for future in future_list:
+        for i, future in enumerate(future_list):
+            if i == 3 and defer_pair and (result_agent_list[1][0] is None or result_agent_list[2][0] is None):
+                future = _battle_agent_context_executor.submit(self._match_agent_in, area_img[i], False, possible_agents, area_rect[i])
             if future is None:
                 result_agent_list.append((None, None))
                 continue
@@ -480,6 +494,10 @@ class AutoBattleAgentContext:
             current_agent_list = [result_agent_list[0]]
 
         return current_agent_list
+
+    @property
+    def _fast_avatars(self) -> bool:
+        return getattr(self.ctx, 'mac_native_battle', False) is True and not self.ctx.env_config.is_debug
 
     def _match_agent_in(
         self,
@@ -521,6 +539,14 @@ class AutoBattleAgentContext:
         try:
             # 按优先级进行匹配
             for agent_template_list in priority_list:
+                if agent_template_list and self._fast_avatars:
+                    area = next((item for item in (
+                        self.area_agent_3_1, self.area_agent_3_2, self.area_agent_3_3, self.area_agent_2_2,
+                    ) if item is not None and item.rect == area_rect), None)
+                    if area is not None:
+                        aligned = match_aligned_avatar(self.ctx, img, area.area_name, prefix, agent_template_list)
+                        if aligned is not None:
+                            return aligned
                 for agent, template_id in agent_template_list:
                     template_name = prefix + template_id
                     if self.ctx.template_loader.get_template('battle', template_name) is None:
@@ -719,13 +745,8 @@ class AutoBattleAgentContext:
             return records
         return []
 
-    def switch_quick_assist(self, update_time: float, update_state: bool = True) -> tuple[int, list[StateRecord]]:
-        """
-        切换到快速支援的角色
-        :param update_time: 更新时间
-        :param update_state: 是否更新状态
-        :return:
-        """
+    def quick_assist_position(self) -> int:
+        """只读最近支援对象在当前队伍的位置，执行前读取，前台为 1，后排为 2 或 3，未知为 0。"""
         # 由于快速支援没法固定是上一个或者下一个 因此要靠快速支援的识别结果来判断是哪个角色
         switch_agent: Agent | None = None
         latest_recorder: StateRecorder | None = None
@@ -740,10 +761,16 @@ class AutoBattleAgentContext:
                 latest_recorder = state_recorder
                 switch_agent = agent
 
-        if switch_agent is None:
-            return 0, []
+        return self.team_info.get_agent_pos(switch_agent) if switch_agent is not None else 0
 
-        target_agent_pos = self.team_info.get_agent_pos(switch_agent)
+    def switch_quick_assist(self, update_time: float, update_state: bool = True) -> tuple[int, list[StateRecord]]:
+        """
+        切换到快速支援的角色
+        :param update_time: 更新时间
+        :param update_state: 是否更新状态
+        :return:
+        """
+        target_agent_pos = self.quick_assist_position()
         if target_agent_pos == 2:  # 在下一个
             return target_agent_pos, self.switch_next_agent(update_time, update_state=update_state)
         elif target_agent_pos == 3:  # 在上一个

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from functools import cached_property
 from typing import TYPE_CHECKING
 
@@ -146,12 +147,16 @@ class ZContext(OneDragonContext):
     def create_pc_controller(self) -> ZPcController:
         """创建设备，初始化窗口、识别服务与实例配置由调用方统一完成。"""
         from zzz_od.controller.zzz_pc_controller import ZPcController
-        return ZPcController(
+        controller = ZPcController(
             game_config=self.game_config,
             screenshot_method=self.env_config.screenshot_method,
             standard_width=self.project_config.screen_standard_width,
             standard_height=self.project_config.screen_standard_height,
         )
+        if sys.platform == 'darwin':
+            from zzz_od.macos.native_capture import install_capture
+            install_capture(controller.game_win, self)
+        return controller
 
     def init_for_application(self) -> None:
         self.map_service.reload()  # 传送需要用的数据

@@ -6,7 +6,9 @@ import math
 import time
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
-from threading import local
+from threading import current_thread, local
+from typing import TYPE_CHECKING
+from weakref import ref
 
 import ApplicationServices as ax
 import Quartz as cg
@@ -29,6 +31,13 @@ from zzz_od.macos.input_gate import (
     pointer_action,
 )
 from zzz_od.macos.window import CloudWindow, Viewport, cloud_text_editor
+
+if TYPE_CHECKING:
+    from threading import Event
+
+    from cv2.typing import MatLike
+
+    from zzz_od.macos.input_gate import BattleLease
 
 
 class _CloudKeyboard(keyboard.Controller):
@@ -105,6 +114,11 @@ class MacButtons(KeyboardMouseController):
         with self.gate.lock:
             return self._code(key) in self._owners
 
+    @property
+    def has_held_inputs(self) -> bool:
+        with self.gate.lock:
+            return bool(self._owners)
+
     def _up(self, code: tuple[bool, object]) -> None:
         """仅在设备返回成功后删除账目，失败项留给下一次清理。"""
         mouse, native = code
@@ -114,6 +128,23 @@ class MacButtons(KeyboardMouseController):
             self.gate.pointer = None
         del self._owners[code]
 
+    def release_battle(self, lease: BattleLease, command: Event | None = None) -> None:
+        """清理只能松开这次移交实际按下的键，禁止旧执行器按键名释放新持有者。"""
+        with self.gate.lock:
+            try:
+                for code, owner in reversed(tuple(self._owners.items())):
+                    if owner.lease is lease and (command is None or owner.command is command):
+                        self._up(code)
+                        held = getattr(self._explicit, 'held', {})
+                        if held.get(code) is owner:
+                            del held[code]
+                return
+            except Exception as exc:
+                self.gate.faulted = True
+                failure = exc
+        self._drain(suspend=True)
+        raise ReleaseUnconfirmed('战斗按键释放失败，输入已锁定') from failure
+
     def _drain(self, *, suspend: bool = False, close: bool = False,
                expected: int | None = None) -> bool:
         errors = []
@@ -121,6 +152,9 @@ class MacButtons(KeyboardMouseController):
             if expected is not None and self.gate.generation != expected:
                 return False
             self.gate.generation += 1
+            if self.gate.battle is not None:
+                self.gate.battle.revoke()
+                self.gate.battle = None
             self.gate.cleaning += 1
             self.gate.pointer = None
             self.gate.suspended |= suspend
@@ -132,7 +166,7 @@ class MacButtons(KeyboardMouseController):
                     errors.append(exc)
             if errors:
                 self.gate.faulted = True
-        # 回调只清理移动标记。避免持设备锁调用上层代码。
+        # 清理移动标记和窗口缓存时不持设备锁，清理完成前仍禁止新动作。
         try:
             self._on_reset()
         except Exception:
@@ -167,12 +201,18 @@ class MacButtons(KeyboardMouseController):
                 raise ReleaseUnconfirmed('输入未清理或控制器已关闭，不能恢复')
             # 暂停期间发起的预览也不能在恢复后清理新按键。
             self.gate.generation += 1
+            self.gate.resume_generation = self.gate.generation
             self.gate.suspended = False
 
     def require_view(self) -> Viewport:
         with self.gate.action() as action:
             try:
-                view = self.window.input_view()
+                if action.lease is None:
+                    view = self.window.input_view()
+                else:
+                    # 战斗线程只消费任务线程已确认的画面，不能用隐式截图自行延长许可。
+                    target = self.window.layout(foreground=True)
+                    view = action.lease.view if target == action.lease.target else None
             except Exception:
                 self._drain(expected=action.generation)
                 raise
@@ -183,7 +223,10 @@ class MacButtons(KeyboardMouseController):
             self._drain(expected=action.generation)
             raise InputUnavailable('云·绝区零不在前台或窗口已变化，已停止输入')
 
-    def press(self, key: str, press_time: float | None = None) -> None:
+    def press(
+        self, key: str, press_time: float | None = None, *,
+        target: tuple[int, int] | None = None,
+    ) -> None:
         # 跨调用的显式按住按发起线程保存令牌，旧线程不能释放接管者的同名键。
         outer = self.gate.current
         with self.gate.action() as action:
@@ -202,6 +245,9 @@ class MacButtons(KeyboardMouseController):
                         r = view.content
                         if not (r.x1 <= x < r.x2 and r.y1 <= y < r.y2):
                             raise InputUnavailable('鼠标在云游戏内容区之外')
+                        # require_view 可能等待新帧。用最终按下前的位置重验同一目标。
+                        if target is not None and not _at_target((x, y), target):
+                            raise InputUnavailable('鼠标已离开云游戏目标位置')
                     if press_time is None and outer is None:
                         action.explicit = True
                         if not hasattr(self._explicit, 'held'):
@@ -219,19 +265,32 @@ class MacButtons(KeyboardMouseController):
                 raise
             if press_time is not None:
                 try:
-                    time.sleep(press_time)
+                    if action.command is None:
+                        time.sleep(press_time)
+                    else:
+                        action.command.wait(press_time)
                 finally:
-                    self.release(key)
+                    if action.lease is not None and action.command is not None and action.command.is_set():
+                        self.release_battle(action.lease, action.command)
+                    else:
+                        self.release(key)
+                # 暂停时按键可能已被提前释放，不能继续执行依赖完整按压时长的交互。
+                with self.gate.lock:
+                    self.gate.check()
 
     def release(self, key: str) -> None:
         code = self._code(key)
         with self.gate.lock:
-            self.gate.check_worker()
             owner = self._owners.get(code)
+            # 运行槽已同步松键后，退出线程仍会逐键清理。空账目无需访问设备。
+            if owner is None:
+                getattr(self._explicit, 'held', {}).pop(code, None)
+                return
+            self.gate.check_worker()
             token = self.gate.current
             if token is None:
                 token = getattr(self._explicit, 'held', {}).pop(code, None)
-            if owner is None or (token is not owner and (token is not None or not owner.explicit)):
+            if token is not owner and (token is not None or not owner.explicit):
                 return
             if token is None:
                 # 无配对按下的跨线程释放无法证明归属，进入故障清理，避免永久卡键。
@@ -264,6 +323,10 @@ class MacButtons(KeyboardMouseController):
                 time.sleep(self.key_press_time)
 
 
+def _at_target(position: tuple[int, int], target: tuple[int, int]) -> bool:
+    return abs(position[0] - target[0]) <= 3 and abs(position[1] - target[1]) <= 3
+
+
 class MacController(ControllerBase):
     # 大世界会锁定鼠标。N 打开普通传送列表，M 打开另一个立体地图。
     _world_shortcuts = {
@@ -289,6 +352,8 @@ class MacController(ControllerBase):
         self.keyboard_controller = MacButtons(self.game_win, self._on_input_reset)
         self.btn_controller = self.keyboard_controller
         self._last_shortcut = None
+        self._start_press_unconfirmed: bool = False
+        self._battle_frame: tuple[ref[MatLike], int, int] | None = None
 
     @property
     def gate(self) -> InputGate:
@@ -297,6 +362,8 @@ class MacController(ControllerBase):
     def _on_input_reset(self) -> None:
         # 前进键随账本一起释放，下次 start_moving_forward 必须重新按下。
         self.is_moving = False
+        self._battle_frame = None
+        self.game_win.invalidate_capture()
 
     @property
     def cloud_window(self) -> CloudWindow:
@@ -309,6 +376,7 @@ class MacController(ControllerBase):
         return self.game_win.is_win_valid
 
     def init_before_context_run(self) -> bool:
+        self.run_start_error = None
         if (
             not ax.AXIsProcessTrusted()
             or not cg.CGPreflightPostEventAccess()
@@ -319,20 +387,26 @@ class MacController(ControllerBase):
             return False
         self.btn_controller.reset()
         self._last_shortcut = None
-        # 没有窗口时也要允许框架继续执行 OpenGame。
-        if self.game_win.is_win_valid and not self.game_win.active():
-            self.run_start_error = '无法激活云·绝区零，请检查登录提示或遮挡窗口的弹窗'
-            log.error(self.run_start_error)
-            return False
-        return True
+        self._start_press_unconfirmed = False
+        if not self.game_win.is_win_valid:
+            if self.game_win.is_client_absent:
+                return True
+            self.run_start_error = '云·绝区零已运行，窗口已最小化或无法确认，未启动任务'
+        elif not self.game_win.active():
+            self.run_start_error = '无法激活云·绝区零，请确认游戏窗口在当前桌面可见且没有弹窗'
+        else:
+            return True
+        log.error(self.run_start_error)
+        return False
 
     @property
     def is_game_window_ready(self) -> bool:
         return self.game_win.is_win_valid
 
-    def active_window(self):
-        if not self.game_win.active():
-            raise RuntimeError('无法激活云·绝区零窗口')
+    def active_window(self) -> None:
+        # 恢复通知与手动输入可能晚于失焦。只有显式启动或入场能激活已确认的窗口。
+        if self.game_win.layout(foreground=True) is None:
+            raise InputUnavailable('云·绝区零不在前台，请手动切回游戏')
 
     def cleanup_after_app_shutdown(self):
         self.btn_controller.shutdown()
@@ -340,6 +414,30 @@ class MacController(ControllerBase):
     def close_game(self):
         self.btn_controller.reset()
         self.game_win.close()
+
+    def screenshot(self, independent: bool = False) -> tuple[float, MatLike | None]:
+        """只关联运行线程刚得到的脱敏 RGB 帧。预览、复制或历史截图都不能转授战斗输入。"""
+        generation = self.gate.generation
+        stamp, frame = super().screenshot(independent)
+        if self.gate.worker is current_thread():
+            ticket = self.game_win.published_frame() if frame is not None else None
+            self._battle_frame = (ref(frame), generation, ticket[0]) if ticket is not None else None
+        return stamp, frame
+
+    def battle_target(self, frame: MatLike) -> tuple[int, Viewport, Viewport, float]:
+        """核对当前 RGB 对象和两次采样间的窗口身份。不得在此处隐式刷新或激活。"""
+        saved = self._battle_frame
+        ticket = self.game_win.published_frame()
+        if (
+            saved is None or saved[0]() is not frame or ticket is None or ticket[0] != saved[2]
+            or self.game_win.layout(foreground=True) != ticket[1]
+            or self.game_win.published_frame() != ticket
+        ):
+            raise InputUnavailable('当前窗口没有与战斗识别对应的有效画面')
+        with self.gate.lock:
+            if self.gate.worker is not current_thread() or saved[1] != self.gate.generation:
+                raise InputUnavailable('战斗画面不属于当前运行线程')
+            return saved[1], ticket[1], ticket[2], ticket[3]
 
     def get_screenshot(self, independent: bool = False):
         generation = self.gate.generation
@@ -409,10 +507,9 @@ class MacController(ControllerBase):
         time.sleep(0.035)
         if self.btn_controller.require_view() != view:
             raise InputUnavailable('鼠标按下前窗口发生变化')
-        x, y = device.position
-        if abs(x - point[0]) > 3 or abs(y - point[1]) > 3:
+        if not _at_target(device.position, point):
             raise InputUnavailable('鼠标没有到达云游戏目标位置')
-        self.btn_press('mouse_left')
+        self.btn_controller.press('mouse_left', target=point)
         try:
             yield
         finally:
@@ -425,12 +522,47 @@ class MacController(ControllerBase):
             log.debug('云游戏未执行点击：%s', exc)
             return False
 
+    def _press_cloud_start(self, view: Viewport, pos: Point, point: tuple[int, int]) -> bool | None:
+        """仅在云大厅已识别的开始区域使用 AX。None 表示其余操作沿用游戏输入。"""
+        session = getattr(self, 'cloud_session', None)
+        if session is None:
+            return None
+        loader = session.ctx.screen_loader
+        if loader.current_screen_name != '云绝区零-首页':
+            return None
+        area = loader.get_area('云绝区零-首页', '开始游戏')
+        if area is None:
+            return False
+        rect = area.rect
+        if not (rect.x1 <= pos.x < rect.x2 and rect.y1 <= pos.y < rect.y2):
+            return None
+        if self._start_press_unconfirmed:
+            return False
+        button = self.game_win.native_button(view, point, area.text)
+        if button is None:
+            log.warning('无法核对云客户端开始按钮，已取消本次点击')
+            return False
+        # AX 超时也可能已经生效。此时禁止补发鼠标或再次提交，下一帧由云会话判定去向。
+        with self.gate.commit():
+            self._start_press_unconfirmed = True
+            error = ax.AXUIElementPerformAction(button, 'AXPress')
+            if error:
+                log.warning('云客户端开始按钮未确认，辅助功能返回 %s', error)
+                return False
+            self._start_press_unconfirmed = False
+        log.info('已通过辅助功能请求开始游戏，等待云会话画面')
+        return True
+
     @pointer_action
     def _click(self, pos, press_time, pc_alt, gamepad_key) -> bool:
         view = self.btn_controller.require_view()
         target = self._target(view, pos)
         if target is None:
             return False
+        if pos is not None and not pc_alt and gamepad_key is None and press_time == 0.1:
+            pressed = self._press_cloud_start(view, pos, target)
+            if pressed is not None:
+                return pressed
         if pc_alt and gamepad_key in self._world_shortcuts:
             now = time.monotonic()
             previous = self._last_shortcut

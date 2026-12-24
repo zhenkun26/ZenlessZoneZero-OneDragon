@@ -5,7 +5,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import wraps
-from threading import RLock, Thread, current_thread, local
+from threading import Event, RLock, Thread, current_thread, local
+from time import monotonic
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -23,11 +24,32 @@ class ReleaseUnconfirmed(RuntimeError):
 
 
 @dataclass(eq=False)
+class BattleLease:
+    """任务线程每次确认战斗帧后更新证据。只有本轮串行执行线程可使用。"""
+
+    generation: int
+    target: Viewport
+    view: Viewport
+    expires: float
+    valid: Callable[[], bool]
+    worker: Thread | None = None
+    command: Event | None = None
+    enabled: bool = False
+
+    def revoke(self) -> None:
+        self.enabled = False
+        if self.command is not None:
+            self.command.set()
+
+
+@dataclass(eq=False)
 class Action:
     generation: int
     view: Viewport | None = None
     explicit: bool = False
     owns_button_pointer: bool = False
+    lease: BattleLease | None = None
+    command: Event | None = None
 
 
 class InputGate:
@@ -41,11 +63,33 @@ class InputGate:
         self.cleaning = 0
         self.pointer: Action | None = None
         self.faulted = False
-        # 运行槽暂只信任同步执行任务的线程。线程池复用数字 ID，必须比较线程对象。
-        self.worker: Thread | None = None
+        # 运行槽绑定任务线程。战斗只有本轮专用线程能提交指令，线程池复用的数字 ID 不可信。
+        self._worker: Thread | None = None
+        self.run_id: object = object()
+        self.resume_generation: int = -1
+        self.battle: BattleLease | None = None
         self._local = local()
 
+    @property
+    def worker(self) -> Thread | None:
+        return self._worker
+
+    @worker.setter
+    def worker(self, value: Thread | None) -> None:
+        # MacRunContext._open 只在 START 时绑定。线程池复用同一线程也是不同的一次运行。
+        self._worker = value
+        self.run_id = object()
+
     def check_worker(self) -> None:
+        battle = self.battle
+        if battle is not None:
+            if (
+                battle.worker is not current_thread() or self.generation != battle.generation
+                or not battle.enabled or battle.command is None or battle.command.is_set()
+                or monotonic() >= battle.expires or not battle.valid()
+            ):
+                raise InputUnavailable('战斗输入已撤销或没有近期画面')
+            return
         if self.worker is not None and self.worker is not current_thread():
             raise InputUnavailable('未绑定任务代次的线程不能发送输入')
 
@@ -69,7 +113,9 @@ class InputGate:
         previous = self.current
         with self.lock:
             self.check()
-            current = previous or Action(self.generation)
+            current = previous or Action(
+                self.generation, lease=self.battle, command=self.battle.command if self.battle else None,
+            )
             self._local.action = current
         try:
             yield current

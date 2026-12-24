@@ -43,10 +43,10 @@
 | 卦象集录 | [卦象集录.md](卦象集录.md) | trigrams_collection(澄辉坪阿朔交互);主界面+今日已领取已建档;滑动获取卦象/领奖确认待补 |
 | 对话 | [对话.md](对话.md) | 通用兜底画面(大世界 NPC/剧情对话,无固定文字特征);有 NPC 名已建档,旁白对话待补 |
 | 随便观 | [随便观.md](随便观.md) | suibian_temple 经营玩法;入口(interact 狮耶)+ 9 子画面**实拍归档**(游历/制造坊/售卖铺/饮茶仙/邦巢/德丰大押/好物铺/自动托管/经营总览);共 7 screen_info(入口+游历/制造坊/售卖铺/饮茶仙/邦巢/德丰大押)、3 画面无(好物铺/自动托管/经营总览)待补 |
-| 影像店营业 | [影像店营业.md](影像店营业.md) | random_play 录像店经营(无战斗);经营状况/宣传员选择/录像带上架已建档;营业确认弹窗待补 |
+| 影像店营业 | [影像店营业.md](影像店营业.md) | 录像店经营。查看经营状况、已营业和未营业状态、宣传员、上架、账本与开店确认 |
 | 丽都周纪 | [丽都周纪.md](丽都周纪.md) | ridu_weekly 周常 BINGO 积分领奖(无战斗);BINGO 主画面已建档 |
 | 咖啡店 | [咖啡店.md](咖啡店.md) | coffee 每日咖啡增益;⚠️边界(核心点咖啡非战斗 + 可选挑战副本含战斗);对话点单-已喝过态已建档 |
-| 吼吼饼铺 | [吼吼饼铺.md](吼吼饼铺.md) | hou_hou_bakery 每日抽签盲盒(无战斗);骨架已建(信息源三层);⚠️Transport 卡 3.0 布亚斯特城区未探索,截图待补 |
+| 吼吼饼铺 | [吼吼饼铺.md](吼吼饼铺.md) | 每日抽签。布亚斯特城区的吼吼先生、集卡机与今日已领取状态 |
 | 委托助手 | [委托助手.md](委托助手.md) | commission_assistant 对话/剧情/钓鱼**辅助循环器**(非固定画面);多态识别已建 doc;⚠️含可选 auto_battle 边界 |
 | 道具处理 | [道具处理.md](道具处理.md) | 仓库道具处理子界面(合成/分解/摧毁);**合成电池**玩法经此合成以太电池(60电量+储值电卡+丁尼);合成页+合成确认+获得弹窗三子态 |
 | 仓库-材料道具 | [仓库-材料道具.md](仓库-材料道具.md) | 仓库材料道具页;道具处理的另一入口(TAB 音擎/驱动盘);⚠️未 live 实证(代码零引用,纯画面连通图) |
@@ -56,12 +56,11 @@
 
 **已建档(纯 UI,MCP 可复现)**:`email`(邮件)/ `redemption_code`(兑换码)/ `drive_disc_dismantle`(驱动盘拆解)/ `engagement_reward`(快捷手册-日常)/ `city_fund`(丽都城募)/ `ridu_weekly`(丽都周纪;BINGO 积分领奖)。
 
-**已建档(move/interact/drag 类,用 `key_tap` + `drag` + `run_operation Transport` 分解,见 onboarding skill「截图获取」)**:`scratch_card`(报刊亭;刮刮卡;嗷呜对话 / 确认弹窗待补)、`trigrams_collection`(卦象集录;滑动获取卦象 / 领奖确认待补)、`random_play`(影像店营业;Transport POINT_2 + interact 进经营;营业确认弹窗待补)、`suibian_temple`(随便观;入口 interact 狮耶 + 9 子画面实拍归档;3 画面无 screen_info 待补)。
+**已建档(move/interact/drag 类,用 `key_tap` + `drag` + `run_operation Transport` 分解,见 onboarding skill「截图获取」)**:`scratch_card`(报刊亭;刮刮卡;嗷呜对话 / 确认弹窗待补)、`hou_hou_bakery`([吼吼饼铺](吼吼饼铺.md)已领取分支)、`trigrams_collection`(卦象集录;滑动获取卦象 / 领奖确认待补)、`random_play`([影像店营业](影像店营业.md)，澄辉坪营业点的对话及经营状态)、`suibian_temple`(随便观;入口 interact 狮耶 + 9 子画面实拍归档;3 画面无 screen_info 待补)。
 
 **已建档(通用兜底画面,无固定文字特征,见 onboarding skill「兜底画面」)**:`对话`(NPC 对话;有 NPC 名已建档,旁白待补)、`加载画面`(通用 lore 轮换)。
 
 **⚠️ 跳过**:
-- `hou_hou_bakery` 见 [吼吼饼铺.md](吼吼饼铺.md)(骨架已建,信息源三层;⚠️Transport 卡 3.0 布亚斯特城区未探索,截图待补)
 - `life_on_line`(危局:含战斗 `EnterHddMission` + `KeySimRunner`,**非「不含战斗」app**,不在建档范围)
 - `commission_assistant` 见 [委托助手.md](委托助手.md)(辅助循环器多态识别已建 doc;⚠️含可选 auto_battle,边界;非固定画面)
 - `coffee` 见 [咖啡店.md](咖啡店.md)(已建档非战斗画面;⚠️边界 app,可选挑战副本含战斗)

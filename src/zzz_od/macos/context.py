@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 class MacCloudContext(ZContext):
     fixed_cloud_client = True
     supports_gpu_inference = False
+    mac_native_battle: bool = True
     run_context: MacRunContext
 
     def _create_run_context(self) -> MacRunContext:

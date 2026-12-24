@@ -17,6 +17,9 @@ from zzz_od.auto_battle.atomic_op.turn import AtomicTurn
 from zzz_od.context.zzz_context import ZContext
 
 if TYPE_CHECKING:
+    from one_dragon.base.conditional_operation.operation_executor import (
+        OperationExecutor,
+    )
     from zzz_od.auto_battle.auto_battle_context import AutoBattleContext
 
 _auto_battle_operator_executor = ThreadPoolExecutor(thread_name_prefix='_auto_battle_operator_executor', max_workers=2)
@@ -137,6 +140,21 @@ class AutoBattleOperator(ConditionalOperator):
         """
         ConditionalOperator.dispose(self)
 
+    def _can_execute(self) -> bool:
+        session = self.ctx.mac_battle
+        if session is None:
+            return True
+        lane = session.lane
+        return lane is not None and lane.ready()
+
+    def _make_executor(self, ops: list[AtomicOp], trigger_time: float) -> OperationExecutor:
+        session = self.ctx.mac_battle
+        if session is None:
+            return super()._make_executor(ops, trigger_time)
+        if session.lane is None:
+            raise RuntimeError('没有本场战斗的输入授权')
+        return session.lane.executor(ops, trigger_time)
+
     def start_running_async(self) -> bool:
         success = ConditionalOperator.start_running_async(self)
         if success:
@@ -160,6 +178,17 @@ class AutoBattleOperator(ConditionalOperator):
             return
         lock_op = AtomicBtnLock(self.ctx)
         turn_op = AtomicTurn(self.ctx, 100)
+        session = self.ctx.mac_battle
+        lane = session.lane if session is not None else None
+
+        def perform(op: AtomicOp) -> bool:
+            if generation != self._periodic_generation or not self.is_running:
+                return False
+            if session is not None:
+                return lane is not None and lane.execute(op.execute, periodic=True)
+            op.execute()
+            return True
+
         while self.is_running and self._periodic_generation == generation:
             now = time.time()
 
@@ -172,15 +201,15 @@ class AutoBattleOperator(ConditionalOperator):
             if not self.is_running:
                 break
             if self.auto_lock_interval > 0 and now - self.last_lock_time > self.auto_lock_interval:
-                lock_op.execute()
-                self.last_lock_time = now
-                any_done = True
+                if perform(lock_op):
+                    self.last_lock_time = now
+                    any_done = True
             if not self.is_running:
                 break
             if self.auto_turn_interval > 0 and now - self.last_turn_time > self.auto_turn_interval:
-                turn_op.execute()
-                self.last_turn_time = now
-                any_done = True
+                if perform(turn_op):
+                    self.last_turn_time = now
+                    any_done = True
 
             if not any_done:
                 if self._stop_event.wait(timeout=0.2):
@@ -206,7 +235,7 @@ def __debug():
     ctx.init()
     auto_op = AutoBattleOperator(ctx.auto_battle_context, 'auto_battle', '全配队通用')
     auto_op.init()
-    auto_op.usage_states
+    _ = auto_op.usage_states
     # auto_op.start_running_async()
     # time.sleep(5)
     # auto_op.stop_running()

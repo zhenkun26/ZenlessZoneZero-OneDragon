@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import threading
-from concurrent.futures import ThreadPoolExecutor, Future
-from typing import List, Any, Tuple, Dict, TYPE_CHECKING
+from concurrent.futures import Future, ThreadPoolExecutor
+from copy import deepcopy
+from typing import TYPE_CHECKING, Any
 
 from cv2.typing import MatLike
 
 from one_dragon.base.conditional_operation.state_recorder import StateRecord
 from one_dragon.utils.log_utils import log
+from zzz_od.auto_battle.battle_checks import committing_result
 from zzz_od.auto_battle.target_state.target_state_checker import TargetStateChecker
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.game_data.target_state import DETECTION_TASKS, DetectionTask
@@ -36,11 +38,18 @@ class AutoBattleTargetContext:
         self._check_lock = threading.Lock()
 
         # 从数据定义加载所有启用的检测任务
-        self.tasks: List[DetectionTask] = [task for task in DETECTION_TASKS if task.enabled]
+        tasks = [task for task in DETECTION_TASKS if task.enabled]
+        self.tasks: list[DetectionTask] = deepcopy(tasks) if getattr(ctx, 'mac_native_battle', False) is True else tasks
 
         # 动态初始化计时器和间隔
-        self._last_check_times: Dict[str, float] = {task.task_id: 0 for task in self.tasks}
-        self._current_intervals: Dict[str, float] = {task.task_id: task.interval for task in self.tasks}
+        self._last_check_times: dict[str, float] = {task.task_id: 0 for task in self.tasks}
+        self._current_intervals: dict[str, float] = {task.task_id: task.interval for task in self.tasks}
+
+    def reset_checks(self) -> None:
+        """在旧检测全部退出后复位动态间隔、首领候选顺序和各自的首次检测时机。"""
+        self.checker = TargetStateChecker(self.ctx)
+        self._last_check_times = {task.task_id: 0 for task in self.tasks}
+        self._current_intervals = {task.task_id: task.interval for task in self.tasks}
 
     def init_auto_op(
             self,
@@ -71,7 +80,7 @@ class AutoBattleTargetContext:
                 log.info(f"已从配置加载 [异常状态] 检测间隔: {abnormal_status_interval}s")
 
         # 更新当前的计时器间隔
-        self._current_intervals: Dict[str, float] = {task.task_id: task.interval for task in self.tasks}
+        self._current_intervals: dict[str, float] = {task.task_id: task.interval for task in self.tasks}
 
     def run_all_checks(self, screen: MatLike, screenshot_time: float):
         """
@@ -83,8 +92,8 @@ class AutoBattleTargetContext:
 
         try:
             now = screenshot_time
-            records_to_update: List[StateRecord] = []
-            futures: Dict[Future, DetectionTask] = {}
+            records_to_update: list[StateRecord] = []
+            futures: dict[Future, DetectionTask] = {}
 
             # 遍历并执行所有到期的任务
             for task in self.tasks:
@@ -93,13 +102,20 @@ class AutoBattleTargetContext:
                     continue
 
                 if now - self._last_check_times[task.task_id] >= interval:
-                    self._last_check_times[task.task_id] = now
-                    if task.is_async:
+                    with committing_result() as current:
+                        if not current:
+                            return
+                        self._last_check_times[task.task_id] = now
+                    # Mac 已将整条目标检测放进独立并行通道，不能让超时的首领匹配脱离父任务。
+                    if task.is_async and getattr(self.ctx, 'mac_native_battle', False) is not True:
                         future = _target_context_executor.submit(self.checker.run_task, screen, task)
                         futures[future] = task
                     else:
                         cv_ctx, sync_results = self.checker.run_task(screen, task)
-                        self._handle_results(records_to_update, sync_results, screenshot_time, task)
+                        with committing_result() as current:
+                            if not current:
+                                return
+                            self._handle_results(records_to_update, sync_results, screenshot_time, task)
 
             # 处理异步任务结果
             for future, task in futures.items():
@@ -116,8 +132,8 @@ class AutoBattleTargetContext:
         finally:
             self._check_lock.release()
 
-    def _handle_results(self, records_list: List[StateRecord],
-                        results: List[Tuple[str, Any]],
+    def _handle_results(self, records_list: list[StateRecord],
+                        results: list[tuple[str, Any]],
                         screenshot_time: float,
                         task: DetectionTask):
         """

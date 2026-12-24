@@ -1,28 +1,42 @@
 from __future__ import annotations
 
-from functools import cached_property, lru_cache
-from typing import Optional
+from functools import cached_property
 from typing import TYPE_CHECKING
 
-from one_dragon.base.conditional_operation.state_record_service import StateRecordService
+from one_dragon.base.conditional_operation.state_record_service import (
+    StateRecordService,
+)
 from one_dragon.base.conditional_operation.state_recorder import StateRecorder
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.auto_battle_dodge_context import YoloStateEventEnum
 from zzz_od.auto_battle.auto_battle_state import BattleStateEnum
+from zzz_od.auto_battle.battle_checks import committing_result
 from zzz_od.game_data.agent import AgentEnum, AgentTypeEnum, CommonAgentStateEnum
 from zzz_od.game_data.target_state import DETECTION_TASKS
 
 if TYPE_CHECKING:
-    pass
+    from one_dragon.base.conditional_operation.state_recorder import StateRecord
 
 
 class AutoBattleStateRecordService(StateRecordService):
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
+        self._recorders: dict[str, StateRecorder | None] = {}
 
-    @lru_cache(maxsize=None)
-    def get_state_recorder(self, state_name: str) -> Optional[StateRecorder]:
+    def batch_update_states(self, state_records: list[StateRecord]) -> None:
+        """过期识别结果不能改写记录器，也不能在新分支触发场景。"""
+        with committing_result() as current:
+            if current:
+                super().batch_update_states(state_records)
+
+    def reset_recorders(self) -> None:
+        """连携和角色修正还会查询策略表达式外的记录器，原地复位以保留条件树引用。"""
+        for recorder in tuple(self._recorders.values()):
+            if recorder is not None:
+                recorder.reset_to_initial()
+
+    def get_state_recorder(self, state_name: str) -> StateRecorder | None:
         """
         获取状态记录器
 
@@ -32,13 +46,18 @@ class AutoBattleStateRecordService(StateRecordService):
         Returns:
             状态记录器
         """
-        if self.is_valid_state(state_name):
-            return StateRecorder(state_name, mutex_list=self.mutex_list.get(state_name, None))
-        else:
+        if state_name in self._recorders:
+            return self._recorders[state_name]
+        if not self.is_valid_state(state_name):
             log.error(f'使用了不合法的状态 {state_name}')
-            return None
+            return self._recorders.setdefault(state_name, None)
+        # 并发首次命中也必须拿到同一个记录器，实例释放后不再由全局缓存持有整场状态。
+        return self._recorders.setdefault(state_name, StateRecorder(state_name, mutex_list=self.mutex_list.get(state_name)))
 
-    @lru_cache(maxsize=None)
+    @cached_property
+    def _valid_names(self) -> frozenset[str]:
+        return frozenset(self.all_state_event_ids)
+
     def is_valid_state(self, state_name: str) -> bool:
         """
         判断一个状态是否合法
@@ -49,12 +68,7 @@ class AutoBattleStateRecordService(StateRecordService):
         Returns:
             bool: 是否合法
         """
-        if state_name in self.all_state_event_ids:
-            return True
-        elif state_name.startswith('自定义-'):
-            return True
-        else:
-            return False
+        return state_name in self._valid_names or state_name.startswith('自定义-')
 
     @cached_property
     def all_state_event_ids(self) -> list[str]:

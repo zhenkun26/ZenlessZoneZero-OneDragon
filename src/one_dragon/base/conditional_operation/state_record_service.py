@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from concurrent.futures import ThreadPoolExecutor, Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
-from one_dragon.base.conditional_operation.state_recorder import StateRecorder, StateRecord
+from one_dragon.base.conditional_operation.state_recorder import (
+    StateRecord,
+    StateRecorder,
+)
 from one_dragon.utils import thread_utils
 
 if TYPE_CHECKING:
@@ -66,8 +69,9 @@ class StateRecordService(ABC):
         for state_record in state_records:
             self._update_state_recorder(state_record)
 
-        for op in self.op_list:
-            f: Future = _state_record_service_executor.submit(op.batch_update_states, state_records)
+        for op in tuple(self.op_list):
+            # 事件入队时固定所属分支，旧任务晚于暂停或切换到达时不能触发新执行器。
+            f: Future = _state_record_service_executor.submit(op.batch_update_states, state_records, epoch=op.state_epoch)
             f.add_done_callback(thread_utils.handle_future_result)
 
     def _update_state_recorder(self, new_record: StateRecord) -> StateRecorder | None:

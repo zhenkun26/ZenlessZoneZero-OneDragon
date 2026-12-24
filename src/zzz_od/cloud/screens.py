@@ -1,5 +1,6 @@
 """云画面的区域、识别参数和点击位置校准。"""
 
+import sys
 from copy import copy, deepcopy
 from pathlib import Path
 
@@ -84,6 +85,10 @@ class CloudScreenContext(ScreenContext):
         key = screen_name, source.area_name
         if key == ('地图', '主区域名称'):
             return _MapRegionCards(source)
+        if sys.platform == 'darwin' and key == ('大世界', '地图') and source.template_id == 'map':
+            # 16:10 窗口归一到 16:9 时，顶栏图标纵坐标缩至 9/10。保留原下界兼容 16:9。
+            r = source.rect
+            return _CloudMatchArea(source, pc_rect=Rect(r.x1, r.y1 * 9 // 10, r.x2, r.y2))
         parameters = _AREA_PARAMETERS.get(key)
         if parameters is not None:
             return _CloudMatchArea(source, **deepcopy(parameters))

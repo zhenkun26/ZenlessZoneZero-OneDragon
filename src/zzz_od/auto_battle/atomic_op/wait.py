@@ -1,7 +1,7 @@
 import threading
 from typing import ClassVar
 
-from one_dragon.base.conditional_operation.atomic_op import AtomicOp
+from one_dragon.base.conditional_operation.atomic_op import AtomicOp, wait_interruptible
 from one_dragon.base.conditional_operation.operation_def import OperationDef
 
 
@@ -20,7 +20,7 @@ class AtomicWait(AtomicOp):
     def execute(self):
         self._stop_event.clear()
         # 使用 wait() 而不是 sleep()，这样可以被 stop() 中断
-        self._stop_event.wait(timeout=self.wait_seconds)
+        wait_interruptible(self.wait_seconds, self._stop_event)
 
     def stop(self):
         # 中断等待

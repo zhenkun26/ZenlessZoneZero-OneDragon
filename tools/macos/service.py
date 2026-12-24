@@ -1,14 +1,21 @@
 """在当前用户的图形会话里管理项目自己的后端进程。"""
 
+from __future__ import annotations
+
 import argparse
 import fcntl
 import json
+import logging
 import os
 import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 import psutil
@@ -17,6 +24,13 @@ import requests
 from zzz_od.backend.entry import DEFAULT_HOST as HOST
 from zzz_od.backend.entry import DEFAULT_PORT as PORT
 from zzz_od.macos.mcp_service import SERVER_LOG, STATE_DIR
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from cv2.typing import MatLike
+
+    from zzz_od.macos.window import CloudWindow
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = ROOT / STATE_DIR
@@ -129,8 +143,74 @@ def stop():
     print('服务已停止')
 
 
-def main():
-    parser = argparse.ArgumentParser(description='云·绝区零本机服务')
+@contextmanager
+def _exclusive_start() -> Iterator[None]:
+    """后台任务运行中不能排队等待激活游戏，否则任务结束后会突然抢焦。"""
+    with (STATE / 'service.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit('Mac 启动器或后台检查正在运行')
+        yield
+
+
+def _store_replay() -> None:
+    from one_dragon.utils import cv2_utils
+    from zzz_od.macos.background_replay import replay_random_play
+    from zzz_od.macos.background_vision import BackgroundVision
+
+    def load(screen: str, state: str) -> MatLike | None:
+        """仅加载配套测试仓的 sRGB 画面，不执行测试仓代码。"""
+        path = ROOT / 'zzz-od-test' / 'screens' / screen / f'{state}.webp'
+        return cv2_utils.read_image(str(path)) if path.is_file() else None
+
+    # 回放只向调用方输出结构化结果，不让模型初始化日志触发共享日志文件轮换。
+    previous = logging.root.manager.disable
+    try:
+        logging.disable(logging.CRITICAL)
+        result = replay_random_play(load, BackgroundVision.local)
+    finally:
+        logging.disable(previous)
+    print(json.dumps(result, ensure_ascii=False))
+    if result['status'] != 'replayed':
+        sys.exit(2)
+
+
+def _displays() -> None:
+    import Quartz
+
+    from zzz_od.macos.background import Blocked
+    from zzz_od.macos.background_display import read_displays
+
+    try:
+        screens = read_displays(Quartz)
+    except Blocked as exc:
+        print(json.dumps({'status': 'blocked', 'reason': str(exc)}))
+        sys.exit(2)
+    print(json.dumps({'status': 'completed', 'displays': [s.describe(screens) for s in screens]}))
+
+
+def _background(
+    name: str, *, reconnect: bool, display: str | None = None,
+    configure: Callable[[CloudWindow], None] | None = None,
+) -> None:
+    from zzz_od.macos.background import Task
+    from zzz_od.macos.background_input import run_background
+
+    try:
+        task = Task(name)
+    except ValueError:
+        sys.exit('后台检查仅支持 status、map、daily 和 signin')
+    with _exclusive_start():
+        runner = run_background if configure is None else partial(run_background, configure=configure)
+        result = runner(task, lambda: managed_process() is not None, reconnect=reconnect, display=display)
+    print(json.dumps(result, ensure_ascii=False))
+    if result['status'] != 'completed':
+        sys.exit(2)
+
+
+def main(*, configure: Callable[[CloudWindow], None] | None = None) -> None:
+    parser = argparse.ArgumentParser(description='云·绝区零本机服务', allow_abbrev=False)
     parser.add_argument(
         'action',
         nargs='?',
@@ -146,17 +226,73 @@ def main():
             'one-dragon',
             'cancel',
             'doctor',
+            'focus',
+            'background',
+            'displays',
         ],
     )
     parser.add_argument('app_id', nargs='?')
+    parser.add_argument('--reconnect', action='store_true', help='后台 daily/map/signin 核实权益后尝试重连一次')
+    parser.add_argument('--replay', action='store_true', help='仅用本地存档回放录像店已营业分支')
+    parser.add_argument(
+        '--display', action='append', metavar='secondary|ID',
+        help='仅限后台任务，将窗口限定在唯一合格副屏或 displays 列出的副屏编号上',
+    )
     args = parser.parse_args()
+    display = None
+    if args.display is not None:
+        from zzz_od.macos.background_display import valid_selector
+
+        if args.action != 'background' or args.app_id not in (None, 'status', 'daily', 'map', 'signin') or args.replay:
+            parser.error('--display 仅支持 background status、daily、map 或 signin')
+        if len(args.display) != 1 or not valid_selector(args.display[0]):
+            parser.error('--display 只能指定一次，值为 secondary 或 displays 列出的正整数编号')
+        display = args.display[0]
+    if args.reconnect and (args.action != 'background' or args.app_id not in ('daily', 'map', 'signin')):
+        parser.error('--reconnect 仅支持 background daily、map 或 signin')
+    store = args.action == 'background' and args.app_id == 'random_play'
+    if args.replay and not store:
+        parser.error('--replay 仅支持 background random_play')
+    if args.action == 'displays':
+        if args.app_id is not None:
+            parser.error('displays 不接受额外参数')
+        _displays()
+        return
+    if store:
+        if not args.replay:
+            parser.error('录像店目前仅支持离线回放，请使用 background random_play --replay')
+        _store_replay()
+        return
+    if args.action == 'background':
+        _background(args.app_id or 'status', reconnect=args.reconnect, display=display, configure=configure)
+        return
     if args.action == 'gui':
+        import AppKit
+
         from one_dragon.utils.macos_desktop import start_desktop_app
 
         try:
-            start_desktop_app(ROOT)
+            with _exclusive_start():
+                start_desktop_app(ROOT)
+                # Launch Services 接受请求和实际出现进程之间存在异步交接。
+                for _ in range(50):
+                    if AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_('com.onedragon.zzz.macos'):
+                        return
+                    time.sleep(0.1)
+                sys.exit('尚未确认桌面应用启动，请先检查桌面应用状态')
         except FileNotFoundError:
             sys.exit('请先运行 tools/macos/setup.sh 安装桌面界面')
+        return
+    if args.action == 'focus':
+        from zzz_od.macos.permissions import read_permissions
+        from zzz_od.macos.window import CloudWindow
+
+        if not read_permissions()['辅助功能']:
+            sys.exit('需要辅助功能权限才能核对云游戏窗口')
+        with _exclusive_start():
+            if not CloudWindow(1920, 1080).restore_foreground():
+                sys.exit('没有确认云·绝区零前台窗口，请检查客户端是否已打开并登录')
+        print('已确认云·绝区零前台窗口')
         return
     if args.action == 'doctor':
         from zzz_od.macos.permissions import read_permissions
@@ -173,8 +309,7 @@ def main():
             sys.exit('请检查云客户端安装和启动本服务的应用权限')
         return
     if args.action in ('start', 'stop'):
-        with (STATE / 'service.lock').open('a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with _exclusive_start():
             start() if args.action == 'start' else stop()
         return
     if not managed_process() or not ready():
@@ -206,7 +341,9 @@ def main():
 
 
 if __name__ == '__main__':
+    from zzz_od.macos.native_capture import install_capture
+
     try:
-        main()
+        main(configure=install_capture)
     except (psutil.Error, requests.RequestException, OSError) as exc:
         sys.exit(f'服务操作失败，详情请查看 {LOG}。{exc}')
