@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import difflib
 import inspect
+import threading
 import time
 from collections.abc import Callable
 from functools import cached_property
@@ -90,9 +91,30 @@ class NodeStateProxy:
         return self.result.is_fail if self.result is not None else False
 
 
+_running_operations = threading.local()
+"""每个线程上正在执行的 Operation 栈，用于把子操作的耗时从父节点里扣除。"""
+
+
+def _operation_stack() -> list[Operation]:
+    stack = getattr(_running_operations, 'stack', None)
+    if stack is None:
+        stack = []
+        _running_operations.stack = stack
+    return stack
+
+
 class Operation(OperationBase):
 
     STATUS_TIMEOUT: ClassVar[str] = '执行超时'
+
+    DEFAULT_NODE_TIMEOUT_SECONDS: ClassVar[float | None] = 180
+    """未声明 timeout_seconds 的节点的时长上限（秒），None 表示不限制。
+
+    「等待」结果不计入重试次数，点击后画面始终不变时节点会无限循环；这里兜底把它判为失败。
+    只计节点自身耗时：扣除暂停和节点内执行子操作的时间，所以每轮跑一个完整子流程
+    （如一条路线、一场战斗）的节点不会误判。按非战斗节点通常在一分钟内完成估定，
+    战斗类节点各自声明了更长的上限。
+    """
     STATUS_SCREEN_UNKNOWN: ClassVar[str] = '未能识别当前画面'
 
     def __init__(
@@ -169,6 +191,9 @@ class Operation(OperationBase):
         self._current_node_start_time: float | None = None
         """当前节点的开始运行时间"""
 
+        self._child_seconds_in_node: float = 0
+        """当前节点内执行子操作累计的耗时（不含暂停），计算节点自身耗时时扣除"""
+
         self._current_node: OperationNode | None = None
         """当前执行的节点"""
 
@@ -231,6 +256,7 @@ class Operation(OperationBase):
         self._goto_screen_loading = False
         self._goto_screen_loading_start_time = 0
         self._current_node_start_time = now
+        self._child_seconds_in_node = 0
         self._previous_round_result = None
         self.node_status.clear()
 
@@ -419,6 +445,17 @@ class Operation(OperationBase):
         Returns:
             OperationResult: 操作执行的最终结果。
         """
+        stack = _operation_stack()
+        parent = stack[-1] if stack else None
+        stack.append(self)
+        try:
+            return self._execute_nodes()
+        finally:
+            stack.pop()
+            if parent is not None:
+                parent._child_seconds_in_node += max(0.0, self.operation_usage_time)
+
+    def _execute_nodes(self) -> OperationResult:
         try:
             self._init_before_execute()
         except Exception:
@@ -524,9 +561,7 @@ class Operation(OperationBase):
         if self._current_node is None:
             return self.round_fail('当前节点为空')
 
-        if self._current_node.timeout_seconds is not None \
-                and self._current_node_start_time is not None \
-                and time.time() - self._current_node_start_time > self._current_node.timeout_seconds:
+        if self._is_node_timeout():
             return self.round_fail(Operation.STATUS_TIMEOUT)
 
         self.node_max_retry_times = self._current_node.node_max_retry_times
@@ -606,11 +641,31 @@ class Operation(OperationBase):
         """
         self.node_retry_times = 0  # 每个节点都可以重试
         self._current_node_start_time = time.time()  # 每个节点单独计算耗时
+        self._child_seconds_in_node = 0
         self.node_clicked = False  # 重置节点点击
         self._goto_screen_debounce_source = None
         self._goto_screen_debounce_start_time = 0
         self._goto_screen_loading = False
         self._goto_screen_loading_start_time = 0
+
+    def _is_node_timeout(self) -> bool:
+        """当前节点是否超出时长上限。声明了上限的按墙钟计，未声明的按自身耗时套默认上限。"""
+        if self._current_node_start_time is None:
+            return False
+        elapsed = time.time() - self._current_node_start_time
+        limit = self._current_node.timeout_seconds
+        if limit is not None:
+            return elapsed > limit
+        default_limit = self.DEFAULT_NODE_TIMEOUT_SECONDS
+        if default_limit is None or elapsed - self._child_seconds_in_node <= default_limit:
+            return False
+        file_name = self.save_screenshot() if self.last_screenshot is not None else None
+        log.error(
+            '%s 节点 %s 超过 %d 秒未完成，判定卡住%s',
+            self.display_name, self._current_node.cn, default_limit,
+            f' 截图保存至 {file_name}' if file_name else '',
+        )
+        return True
 
     def _on_pause(self, e=None):
         """操作暂停时触发的回调。

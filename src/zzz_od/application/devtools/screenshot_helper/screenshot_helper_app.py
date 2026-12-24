@@ -6,7 +6,7 @@ from one_dragon.base.operation.context_event_bus import ContextEventItem
 from one_dragon.base.operation.one_dragon_context import ContextKeyboardEventEnum
 from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_edge import node_from
-from one_dragon.base.operation.operation_node import operation_node
+from one_dragon.base.operation.operation_node import NO_TIMEOUT, operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils import debug_utils
 from one_dragon.utils.log_utils import log
@@ -71,7 +71,7 @@ class ScreenshotHelperApp(ZApplication):
 
     @node_from(from_name='初始化上下文')
     @node_from(from_name='保存截图')
-    @operation_node(name='持续截图', mute=True)
+    @operation_node(name='持续截图', mute=True, timeout_seconds=NO_TIMEOUT)
     def repeat_screenshot(self) -> OperationRoundResult:
         """
         持续截图

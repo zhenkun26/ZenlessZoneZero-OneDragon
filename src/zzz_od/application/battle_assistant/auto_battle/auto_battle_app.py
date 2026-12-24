@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_edge import node_from
-from one_dragon.base.operation.operation_node import operation_node
+from one_dragon.base.operation.operation_node import NO_TIMEOUT, operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from zzz_od.application.battle_assistant.auto_battle import auto_battle_const
 from zzz_od.application.battle_assistant.battle_assistant_input_mode import (
@@ -78,7 +78,8 @@ class AutoBattleApp(ZApplication):
         return self.round_success()
 
     @node_from(from_name='加载自动战斗指令')
-    @operation_node(name='画面识别', mute=True)
+    # 战斗助手一直运行到用户停止
+    @operation_node(name='画面识别', mute=True, timeout_seconds=NO_TIMEOUT)
     def check_screen(self) -> OperationRoundResult:
         """
         识别当前画面 并进行点击

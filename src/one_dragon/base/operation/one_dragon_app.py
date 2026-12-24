@@ -25,7 +25,12 @@ class OneDragonApp(Application):
         ctx: OneDragonContext,
         op_to_enter_game: Optional[Operation] = None,
         op_to_switch_account: Optional[Operation] = None,
+        op_to_recover: Operation | None = None,
     ):
+        """
+        Args:
+            op_to_recover: 应用失败后恢复画面的指令，见 GroupApplication
+        """
         Application.__init__(
             self,
             ctx,
@@ -38,6 +43,7 @@ class OneDragonApp(Application):
         self._instance_idx: int = 0  # 当前运行的实例下标
         self._instance_start_idx: int = 0  # 最初开始的实例下标
         self._op_to_switch_account: Operation = op_to_switch_account  # 切换账号的op
+        self._op_to_recover: Operation | None = op_to_recover
 
         self._last_controller: ControllerBase | None = None
 
@@ -77,7 +83,8 @@ class OneDragonApp(Application):
         op = GroupApplication(
             ctx=self.ctx,
             group_id=application_const.DEFAULT_GROUP_ID,
-            op_to_enter_game=self.op_to_enter_game
+            op_to_enter_game=self.op_to_enter_game,
+            op_to_recover=self._op_to_recover,
         )
         return self.round_by_op_result(op.execute())
 

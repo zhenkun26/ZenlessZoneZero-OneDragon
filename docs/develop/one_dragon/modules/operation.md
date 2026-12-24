@@ -92,6 +92,11 @@ def node_method(self) -> OperationRoundResult:
     return self.round_success()
 ```
 
+**节点时长上限**:
+- 声明了 `timeout_seconds` 的节点按墙钟时间计（扣除暂停），超出即以 `STATUS_TIMEOUT` 失败。
+- 未声明的节点套用 `Operation.DEFAULT_NODE_TIMEOUT_SECONDS`，只计节点自身耗时：扣除暂停，也扣除节点内执行子操作的时间。用于兜底「等待」结果不计重试次数造成的无限循环，例如点击后画面始终不变。
+- 按设计一直运行、或自带卡住判断的节点必须显式传 `timeout_seconds=NO_TIMEOUT`，并注释原因。
+
 ### 3.4 OperationEdge (操作边)
 
 **职责**: 定义节点间的连接关系和转换条件

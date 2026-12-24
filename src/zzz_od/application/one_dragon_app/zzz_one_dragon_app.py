@@ -6,6 +6,7 @@ from zzz_od.application.zzz_application import ZApplication
 from zzz_od.cloud.client import get_cloud_session
 from zzz_od.cloud.session import cloud_rotation_error
 from zzz_od.context.zzz_context import ZContext
+from zzz_od.operation.back_to_normal_world import BackToNormalWorld
 from zzz_od.operation.enter_game.open_and_enter_game import OpenAndEnterGame
 from zzz_od.operation.enter_game.switch_account import SwitchAccount
 
@@ -28,6 +29,8 @@ class ZOneDragonApp(OneDragonApp, ZApplication):
             ctx=ctx,
             op_to_enter_game=op_to_enter_game,
             op_to_switch_account=op_to_switch_account,
+            # 各应用都从大世界出发，失败后先回大世界再跑下一个
+            op_to_recover=BackToNormalWorld(ctx),
         )
 
     def execute(self) -> OperationResult:

@@ -7,7 +7,7 @@ from one_dragon.base.geometry.point import Point
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation_edge import node_from
-from one_dragon.base.operation.operation_node import operation_node
+from one_dragon.base.operation.operation_node import NO_TIMEOUT, operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils import cal_utils
 from one_dragon.utils.i18_utils import gt
@@ -118,7 +118,8 @@ class HollowRunner(ZOperation):
 
         self._handled_events: set[str] = set()  # 当前已处理过的事件 移动后清空
 
-    @operation_node(name='画面识别', is_start_node=True, node_max_retry_times=60)
+    # 一个节点驱动整层空洞的移动与事件，正常就会运行很久
+    @operation_node(name='画面识别', is_start_node=True, node_max_retry_times=60, timeout_seconds=NO_TIMEOUT)
     def check_screen(self) -> OperationRoundResult:
 
         result = hollow_event_utils.check_screen(self.ctx, self.last_screenshot, self._handled_events)

@@ -53,7 +53,7 @@ class MyOperation(ZOperation):
 | `name` | 节点名，必须稳定，`node_from.from_name` 会精确匹配 |
 | `is_start_node` | 入口节点，一个流程只应有一个 |
 | `node_max_retry_times` | 当前节点最大重试次数 |
-| `timeout_seconds` | 当前节点超时时间 |
+| `timeout_seconds` | 当前节点超时时间。不填时套用默认上限（只计节点自身耗时）；一直运行的节点传 `NO_TIMEOUT` |
 | `mute` | 高频节点不输出过多日志 |
 | `save_status` | 保存节点状态，供后续节点读取 |
 | `screenshot_before_round` | 当前节点每一轮执行前是否自动截图，默认 `True` |

@@ -5,7 +5,7 @@ from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_edge import node_from
-from one_dragon.base.operation.operation_node import operation_node
+from one_dragon.base.operation.operation_node import NO_TIMEOUT, operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils import cal_utils
 from one_dragon.utils.i18_utils import gt
@@ -139,7 +139,8 @@ class WorldPatrolRunRoute(ZOperation):
 
     @node_from(from_name='设置起始坐标')
     @node_from(from_name='自动战斗结束')
-    @operation_node(name='运行指令')
+    # 自带卡住判断：坐标长时间算不出或位置不变会重启路线
+    @operation_node(name='运行指令', timeout_seconds=NO_TIMEOUT)
     def run_op(self) -> OperationRoundResult:
         """
         执行一个个的指令
@@ -516,7 +517,7 @@ class WorldPatrolRunRoute(ZOperation):
         return self.round_success()
 
     @node_from(from_name='初始化自动战斗')
-    @operation_node(name='自动战斗', mute=True)
+    @operation_node(name='自动战斗', mute=True, timeout_seconds=600)
     def auto_battle(self) -> OperationRoundResult:
         if self.ctx.auto_battle_context.last_check_end_result is not None:
             self.ctx.auto_battle_context.stop_auto_battle()

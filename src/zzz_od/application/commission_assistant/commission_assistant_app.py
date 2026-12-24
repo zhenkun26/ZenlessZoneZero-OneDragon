@@ -10,7 +10,7 @@ from one_dragon.base.operation.context_event_bus import ContextEventItem
 from one_dragon.base.operation.one_dragon_context import ContextKeyboardEventEnum
 from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_edge import node_from
-from one_dragon.base.operation.operation_node import operation_node
+from one_dragon.base.operation.operation_node import NO_TIMEOUT, operation_node
 from one_dragon.base.operation.operation_round_result import (
     OperationRoundResult, OperationRoundResultEnum,
 )
@@ -99,7 +99,8 @@ class CommissionAssistantApp(ZApplication):
     @node_from(from_name='未知画面')
     @node_from(from_name='钓鱼')
     @node_from(from_name='钓鱼', success=False)
-    @operation_node(name='委托助手', is_start_node=True)
+    # 委托助手伴随玩家游玩，三种模式都一直运行到用户停止
+    @operation_node(name='委托助手', is_start_node=True, timeout_seconds=NO_TIMEOUT)
     def dialog_mode(self) -> OperationRoundResult:
         if self._need_pause_in_background():
             return self.round_wait('等待游戏切换至前台', wait=1)
@@ -345,7 +346,7 @@ class CommissionAssistantApp(ZApplication):
         return self.round_wait(bottom_text, wait=0.3)
 
     @node_from(from_name='委托助手', status='自动战斗模式')
-    @operation_node(name='自动战斗模式')
+    @operation_node(name='自动战斗模式', timeout_seconds=NO_TIMEOUT)
     def auto_mode(self) -> OperationRoundResult:
         if self.run_mode == 0:
             self.ctx.auto_battle_context.stop_auto_battle()
@@ -406,7 +407,7 @@ class CommissionAssistantApp(ZApplication):
         return False
 
     @node_from(from_name='委托助手', status='检测剧情模式')
-    @operation_node(name='剧情模式', node_max_retry_times=5)
+    @operation_node(name='剧情模式', node_max_retry_times=5, timeout_seconds=NO_TIMEOUT)
     def story_mode(self) -> OperationRoundResult:
         """
         剧情模式：右上角有 菜单/自动/跳过（点击前后显隐性或位置性会改变）

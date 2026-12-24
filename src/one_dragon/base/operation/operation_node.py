@@ -1,7 +1,11 @@
-from typing import Optional, Callable
+import math
+from typing import Callable, Optional
 
 from one_dragon.base.operation.operation_base import OperationBase
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
+
+NO_TIMEOUT: float = math.inf
+"""节点不设时长上限。仅用于按设计会一直运行、或自带卡住判断的节点，例如持续识别画面的辅助工具。"""
 
 
 class OperationNode:
@@ -28,7 +32,9 @@ class OperationNode:
             op: 该节点用于操作的指令 与func二选一 是值当前节点使用指定的Operation 优先使用func
             retry_on_op_fail: op指令失败时是否进入重试
             wait_after_op: op指令后的等待时间
-            timeout_seconds: 该节点的超时秒数
+            timeout_seconds: 该节点的超时秒数，按墙钟时间计（扣除暂停）。
+                不填时使用 Operation.DEFAULT_NODE_TIMEOUT_SECONDS，只计本节点自身耗时；
+                不设上限传 NO_TIMEOUT
             is_start_node: 是否是开始节点
             node_max_retry_times: 当前节点的重试次数
             mute: 是否不显示当前节点的结果日志

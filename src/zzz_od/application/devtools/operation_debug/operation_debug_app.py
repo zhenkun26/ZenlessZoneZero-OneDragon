@@ -3,7 +3,7 @@ from one_dragon.base.conditional_operation.loader import ConditionalOperatorLoad
 from one_dragon.base.conditional_operation.operation_def import OperationDef
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation_edge import node_from
-from one_dragon.base.operation.operation_node import operation_node
+from one_dragon.base.operation.operation_node import NO_TIMEOUT, operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.log_utils import log
 from zzz_od.application.battle_assistant.battle_assistant_input_mode import (
@@ -107,7 +107,8 @@ class OperationDebugApp(ZApplication):
             return self.round_fail()
 
     @node_from(from_name='加载动作指令')
-    @operation_node(name='执行指令')
+    # 开启重复时一直运行到用户停止
+    @operation_node(name='执行指令', timeout_seconds=NO_TIMEOUT)
     def run_operations(self) -> OperationRoundResult:
         """
         执行指令

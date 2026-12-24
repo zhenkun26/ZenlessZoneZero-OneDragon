@@ -10,6 +10,7 @@ from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.log_utils import log
 
 
 class GroupApplication(Application):
@@ -22,7 +23,14 @@ class GroupApplication(Application):
         ctx: OneDragonContext,
         group_id: str,
         op_to_enter_game: Operation | None = None,
+        op_to_recover: Operation | None = None,
     ) -> None:
+        """
+        Args:
+            op_to_recover: 某个应用失败后，跑下一个应用前把画面恢复到通用起点（如大世界）的指令。
+                恢复失败则停止整组：画面处于未知状态时继续跑，后续应用会从错误画面开始接连失败。
+                不传则失败后直接跑下一个应用。
+        """
         Application.__init__(
             self,
             ctx=ctx,
@@ -32,6 +40,7 @@ class GroupApplication(Application):
             use_factory_run_record=False,
         )
         self._group_id: str = group_id
+        self._op_to_recover: Operation | None = op_to_recover
 
         self._group_config: ApplicationGroupConfig | None = None
         self._current_app_idx: int = 0  # 当前运行的app 下标
@@ -97,8 +106,19 @@ class GroupApplication(Application):
 
         if not app_result.success:
             self._fail_app_idx_list.append(self._current_app_idx - 1)
+            if not self._recover_after_fail():
+                return self.round_fail(status=f'{app.op_name} 失败后无法恢复画面，停止运行')
 
         return self.round_success(status=GroupApplication.STATUS_NEXT)
+
+    def _recover_after_fail(self) -> bool:
+        """应用失败后恢复画面。用户手动停止时不恢复，交给执行循环按停止收尾。"""
+        if self._op_to_recover is None or self.ctx.run_context.is_context_stop:
+            return True
+        result = self._op_to_recover.execute()
+        if not result.success:
+            log.error('应用失败后无法恢复画面，停止本轮 %s', result.status)
+        return result.success
 
     @node_from(from_name='执行应用', status=STATUS_ALL_DONE)
     @operation_node(name='所有应用完成后')

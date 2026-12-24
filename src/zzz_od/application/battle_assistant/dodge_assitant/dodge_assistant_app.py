@@ -1,5 +1,5 @@
 from one_dragon.base.operation.operation_edge import node_from
-from one_dragon.base.operation.operation_node import operation_node
+from one_dragon.base.operation.operation_node import NO_TIMEOUT, operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from zzz_od.application.battle_assistant.auto_battle.auto_battle_app import (
     AutoBattleApp,
@@ -67,7 +67,8 @@ class DodgeAssistantApp(ZApplication):
         return self.round_success()
 
     @node_from(from_name='加载自动战斗指令')
-    @operation_node(name='闪避判断', mute=True)
+    # 闪避助手一直运行到用户停止
+    @operation_node(name='闪避判断', mute=True, timeout_seconds=NO_TIMEOUT)
     def check_dodge(self) -> OperationRoundResult:
         """
         识别当前画面 并进行点击
