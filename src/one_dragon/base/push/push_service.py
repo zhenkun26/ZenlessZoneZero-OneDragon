@@ -222,6 +222,17 @@ class PushService:
 
         return config
 
+    def has_configured_channel(self) -> bool:
+        """是否至少有一个渠道填齐了必填项，且不全是默认值。"""
+        self.init_push_channels()
+        for channel_id, fields in self._id_2_channel_schemas.items():
+            config = self.get_channel_config(channel_id)
+            if any(field.required and not config[field.var_suffix] for field in fields):
+                continue
+            if any(config[field.var_suffix] != str(field.default or '') for field in fields):
+                return True
+        return False
+
     def push_async(
         self,
         title: str,

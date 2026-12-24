@@ -1,226 +1,544 @@
-from collections import deque
+"""结构化日志面板（参考 March7thAssistant LogPanel / LogView 重构）。
+
+保留原有 LogDisplayCard 公开 API（start / pause / stop / update_logs / clear），
+升级为：
+- 直接读取 logging.LogRecord 的时间、级别与消息三列对齐排版（换行对齐消息列）
+- 顶部筛选胶囊：全部 / 重要信息 / 警告和错误 N（实时计数角标）
+- 操作按钮：打开日志文件夹、复制、滚动离开底部时浮现「回到最新」
+- 5000 行上限与 120ms 批量刷新，隐藏时仅攒队列不逐行重排
+"""
+
+from __future__ import annotations
+
 import logging
-from PySide6.QtCore import Signal, QObject, QTimer, QEvent
-from PySide6.QtGui import QMouseEvent
-from qfluentwidgets import PlainTextEdit, isDarkTheme
+from collections import deque
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QFont,
+    QFontMetricsF,
+    QTextBlockFormat,
+    QTextCharFormat,
+    QTextCursor,
+    QTextOption,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+)
+from qfluentwidgets import (
+    FluentIcon,
+    PushButton,
+    TransparentPushButton,
+    isDarkTheme,
+    qconfig,
+)
+
+from one_dragon.utils import os_utils
+from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log as od_log
 from one_dragon.yolo.log_utils import log as yolo_log
-import re
+from one_dragon_qt.common.design_tokens import (
+    CARD_RADIUS,
+    current_palette,
+)
 
-class LogSignal(QObject):
-    new_log = Signal(str)
+MAX_LINES = 5000
+_TIME_WIDTH = 82
+_LEVEL_GAP = 14
+
+_LEVEL_LABELS: dict[str, str] = {
+    'debug': '调试',
+    'info': '信息',
+    'warning': '警告',
+    'error': '错误',
+}
+
+_IMPORTANT_KEYWORDS: tuple[str, ...] = (
+    '开始',
+    '完成',
+    '结束',
+    '停止',
+    '失败',
+    '错误',
+    '异常',
+    '警告',
+    '启动',
+    '切换',
+    '进入',
+    '体力',
+    '电量',
+    '领取',
+    '签到',
+    '重试',
+    '跳过',
+)
+
+
+@dataclass(frozen=True)
+class LogEntry:
+    """单条结构化日志记录。"""
+
+    time: str
+    level: str  # 'debug' | 'info' | 'warning' | 'error'
+    text: str
+    important: bool = False
+
+
+def _normalize_level(levelno: int) -> str:
+    if levelno >= logging.ERROR:
+        return 'error'
+    if levelno >= logging.WARNING:
+        return 'warning'
+    if levelno >= logging.INFO:
+        return 'info'
+    return 'debug'
+
+
+def _is_important(level: str, text: str) -> bool:
+    if level in ('warning', 'error'):
+        return True
+    return any(kw in text for kw in _IMPORTANT_KEYWORDS)
+
+
+def _mono_font(size: int = 12) -> QFont:
+    font = QFont()
+    font.setFamilies(['SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Courier New'])
+    font.setPointSize(size)
+    return font
+
 
 class LogReceiver(logging.Handler):
-    def __init__(self):
-        super().__init__()
-        # 限制日志数量
-        self.log_list: deque[str] = deque(maxlen=64)  
-        # 新日志
-        self.new_logs: list[str] = []
-        # 是否接收日志
-        self.update = False 
+    """线程安全的日志接收器，直接保留 LogRecord 结构化字段。"""
 
-    def emit(self, record):
-        """将新日志记录添加到日志队列"""
-        # 不接收日志时直接返回
+    def __init__(self) -> None:
+        super().__init__()
+        self.log_list: deque[LogEntry] = deque(maxlen=MAX_LINES)
+        self.new_logs: list[LogEntry] = []
+        self.update: bool = False
+
+    def emit(self, record: logging.LogRecord) -> None:
         if not self.update:
             return
-        msg = self.format(record)
-        self.log_list.append(msg)
-        self.new_logs.append(msg)
+        try:
+            text = record.getMessage()
+        except Exception:
+            text = self.format(record)
+        level = _normalize_level(record.levelno)
+        ts = datetime.fromtimestamp(record.created).strftime('%H:%M:%S')
+        entry = LogEntry(
+            time=ts,
+            level=level,
+            text=text,
+            important=_is_important(level, text),
+        )
+        self.log_list.append(entry)
+        self.new_logs.append(entry)
 
-    def get_new_logs(self) -> list[str]:
-        """获取新的日志"""
-        new_logs = self.new_logs.copy()
+    def get_new_logs(self) -> list[LogEntry]:
+        items = self.new_logs.copy()
         self.new_logs.clear()
-        return new_logs
+        return items
 
-    def clear_logs(self):
-        """清空日志队列"""
+    def clear_logs(self) -> None:
         self.log_list.clear()
         self.new_logs.clear()
 
 
-class LogDisplayCard(PlainTextEdit):
-    userWheelScroll = Signal()
+class _LogFilterChip(QPushButton):
+    """顶部日志筛选胶囊按钮。"""
 
-    def __init__(self, parent=None):
-        super().__init__(parent=parent)
+    def __init__(self, key: str, label: str, parent=None) -> None:
+        super().__init__(parent)
+        self.key = key
+        self._base_label = label
+        self._count = 0
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(26)
+        self.set_count(0)
+        self.refresh_theme()
 
-        # 设置只读
+    def set_count(self, count: int) -> None:
+        self._count = count
+        if count > 0:
+            self.setText(f'{gt(self._base_label)}  {count}')
+        else:
+            self.setText(gt(self._base_label))
+
+    def refresh_theme(self) -> None:
+        dark = isDarkTheme()
+        palette = current_palette(dark)
+        if self.isChecked():
+            bg = 'rgba(96, 205, 255, 42)' if dark else 'rgba(0, 120, 212, 26)'
+            fg = palette.accent_ink
+            weight = '600'
+        else:
+            bg = 'rgba(255, 255, 255, 16)' if dark else 'rgba(0, 0, 0, 10)'
+            fg = palette.text_secondary
+            weight = '500'
+        hover = 'rgba(255, 255, 255, 24)' if dark else 'rgba(0, 0, 0, 16)'
+        self.setStyleSheet(
+            f"""
+            QPushButton {{
+                background-color: {bg};
+                color: {fg};
+                border: none;
+                border-radius: 13px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: {weight};
+            }}
+            QPushButton:hover {{
+                background-color: {bg if self.isChecked() else hover};
+            }}
+            """
+        )
+
+
+class _LogTextView(QTextEdit):
+    """三列对齐只读日志视图：时间 / 级别 / 消息（换行自动对齐消息列）。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
         self.setReadOnly(True)
+        self.setUndoRedoEnabled(False)
+        self.setAcceptRichText(False)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.document().setMaximumBlockCount(MAX_LINES)
+        self.document().setDocumentMargin(12)
+        self._count = 0
+        self.restyle()
 
-        # 初始化颜色
-        self.init_color()  
+    def restyle(self) -> None:
+        dark = isDarkTheme()
+        palette = current_palette(dark)
+        self.setFont(_mono_font(12))
+        sel_bg = 'rgba(96, 205, 255, 72)' if dark else 'rgba(0, 120, 212, 48)'
+        self.setStyleSheet(
+            f"""
+            QTextEdit {{
+                background: transparent;
+                border: none;
+                color: {palette.text_primary};
+                selection-background-color: {sel_bg};
+            }}
+            """
+        )
 
-        # 初始化接收器
+    def _columns(self) -> tuple[float, float]:
+        metrics = QFontMetricsF(self.font())
+        time_w = max(_TIME_WIDTH, metrics.horizontalAdvance('00:00:00') + 14)
+        level_w = max(metrics.horizontalAdvance(gt(name)) for name in _LEVEL_LABELS.values())
+        return time_w, time_w + level_w + _LEVEL_GAP
+
+    @staticmethod
+    def _char_format(color: str, *, bold: bool = False) -> QTextCharFormat:
+        fmt = QTextCharFormat()
+        fmt.setForeground(QColor(color))
+        if bold:
+            fmt.setFontWeight(600)
+        return fmt
+
+    def _insert_entry(self, cursor: QTextCursor, entry: LogEntry, cols: tuple[float, float]) -> None:
+        time_w, msg_x = cols
+        block = QTextBlockFormat()
+        block.setLineHeight(150, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+        block.setLeftMargin(msg_x)
+        block.setTextIndent(-msg_x)
+        block.setTabPositions([
+            QTextOption.Tab(time_w, QTextOption.TabType.LeftTab),
+            QTextOption.Tab(msg_x, QTextOption.TabType.LeftTab),
+        ])
+        if self._count:
+            cursor.insertBlock(block)
+        else:
+            cursor.setBlockFormat(block)
+        self._count += 1
+
+        dark = isDarkTheme()
+        palette = current_palette(dark)
+        time_color = '#8d96a0' if dark else '#8c959f'
+        info_level_color = palette.text_secondary
+        warn_color = '#e3b341' if dark else '#9a6700'
+        err_color = '#ff7b72' if dark else '#cf222e'
+        debug_color = '#8b949e' if dark else '#6e7781'
+
+        level_color = {
+            'debug': debug_color,
+            'info': info_level_color,
+            'warning': warn_color,
+            'error': err_color,
+        }.get(entry.level, info_level_color)
+
+        msg_color = err_color if entry.level == 'error' else debug_color if entry.level == 'debug' else palette.text_primary
+        msg_bold = entry.level == 'error'
+
+        cursor.insertText(entry.time + '\t', self._char_format(time_color))
+        cursor.insertText(gt(_LEVEL_LABELS.get(entry.level, '')) + '\t', self._char_format(level_color, bold=entry.level in ('warning', 'error')))
+        cursor.insertText(entry.text, self._char_format(msg_color, bold=msg_bold))
+
+    def at_bottom(self) -> bool:
+        bar = self.verticalScrollBar()
+        return bar.value() >= bar.maximum() - 8
+
+    def to_bottom(self) -> None:
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+    def set_entries(self, entries: list[LogEntry]) -> None:
+        self.setUpdatesEnabled(False)
+        try:
+            self.clear()
+            self._count = 0
+            cols = self._columns()
+            cursor = QTextCursor(self.document())
+            cursor.beginEditBlock()
+            for entry in entries[-MAX_LINES:]:
+                self._insert_entry(cursor, entry, cols)
+            cursor.endEditBlock()
+        finally:
+            self.setUpdatesEnabled(True)
+        self.to_bottom()
+
+    def append_entries(self, entries: list[LogEntry]) -> bool:
+        follow = self.at_bottom()
+        cols = self._columns()
+        cursor = QTextCursor(self.document())
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.beginEditBlock()
+        for entry in entries[-MAX_LINES:]:
+            self._insert_entry(cursor, entry, cols)
+        cursor.endEditBlock()
+        if follow:
+            self.to_bottom()
+        return follow
+
+
+class LogDisplayCard(QFrame):
+    """对齐小三月 LogPanel 的结构化实时日志卡片，兼容原有 start / pause / stop 接口。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName('LogDisplayCard')
+
+        self._entries: list[LogEntry] = []
+        self._dirty: bool = False
+        self.is_running: bool = False
+        self.is_pause: bool = False
+        self.auto_scroll: bool = True
+
         self.receiver = LogReceiver()
         od_log.addHandler(self.receiver)
         yolo_log.addHandler(self.receiver)
 
-        # 初始化定时器
-        self.update_timer = QTimer()
+        self.update_timer = QTimer(self)
+        self.update_timer.setInterval(120)
         self.update_timer.timeout.connect(self.update_logs)
 
-        # 初始化滚动重置定时器
-        self.scroll_reset_timer = QTimer(self)
-        self.scroll_reset_timer.setSingleShot(True)
-        self.scroll_reset_timer.timeout.connect(self._enable_auto_scroll)
+        self._build_ui()
+        self._apply_theme()
+        qconfig.themeChanged.connect(self._apply_theme)
 
-        self._mouse_button_down = False
-        self.userWheelScroll.connect(self._on_user_wheel_scroll)
-        self.verticalScrollBar().valueChanged.connect(self.handle_scroll_change)
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 6)
+        layout.setSpacing(0)
 
-        # 设置自动滚动
-        self.auto_scroll = False
+        # 顶部工具栏
+        head = QHBoxLayout()
+        head.setContentsMargins(14, 10, 10, 8)
+        head.setSpacing(8)
 
-        # 更新频率(毫秒)
-        self.update_frequency = 100 
+        self._title_lbl = QLabel(gt('日志'), self)
+        self._title_lbl.setObjectName('LogPanelTitle')
+        head.addWidget(self._title_lbl)
 
-        # 日志是否运行
-        self.is_running = False  
+        self._filter_group = QButtonGroup(self)
+        self._chips: dict[str, _LogFilterChip] = {}
+        for key, label in (('important', '重要信息'), ('all', '全部'), ('problems', '警告和错误')):
+            chip = _LogFilterChip(key, label, self)
+            chip.setChecked(key == 'all')
+            chip.clicked.connect(self._rebuild_view)
+            self._filter_group.addButton(chip)
+            self._chips[key] = chip
+            head.addWidget(chip)
 
-        # 暂停标记
-        self.is_pause = False
+        head.addStretch(1)
 
-        # 限制显示行数
-        self.setMaximumBlockCount(192)
+        self._folder_btn = TransparentPushButton(FluentIcon.FOLDER, gt('打开日志文件夹'), self)
+        self._folder_btn.clicked.connect(self._open_log_folder)
+        self._copy_btn = TransparentPushButton(FluentIcon.COPY, gt('复制'), self)
+        self._copy_btn.clicked.connect(self._copy_all)
+        head.addWidget(self._folder_btn)
+        head.addWidget(self._copy_btn)
+        layout.addLayout(head)
 
-    def init_color(self):
-        """根据主题设置颜色"""
-        if isDarkTheme():
-            self._color = '#00D9A3'  # 绿色(方括号内容)
-            self._error_color = '#FF6B6B'  # 红色(错误关键字)
-        else:
-            self._color = '#00A064'  # 绿色(方括号内容)
-            self._error_color = '#E74C3C'  # 红色(错误关键字)
+        self._divider = QFrame(self)
+        self._divider.setFixedHeight(1)
+        self._divider.setObjectName('LogPanelDivider')
+        layout.addWidget(self._divider)
 
-    def start(self, clear_log: bool = False):
-        """启动日志显示"""
-        if clear_log:
-            self.receiver.clear_logs()
+        self._view = _LogTextView(self)
+        self._view.verticalScrollBar().valueChanged.connect(self._on_scrolled)
+        layout.addWidget(self._view, 1)
+
+        self._latest_btn = PushButton(FluentIcon.DOWN, gt('回到最新'), self)
+        self._latest_btn.clicked.connect(self._view.to_bottom)
+        self._latest_btn.hide()
+
+    def _apply_theme(self, *_args) -> None:
+        dark = isDarkTheme()
+        palette = current_palette(dark)
+        card_bg = 'rgba(39, 39, 39, 153)' if dark else 'rgba(255, 255, 255, 153)'
+        card_border = 'rgba(255, 255, 255, 13)' if dark else 'rgba(0, 0, 0, 13)'
+        divider_color = 'rgba(255, 255, 255, 18)' if dark else 'rgba(0, 0, 0, 14)'
+
+        self.setStyleSheet(
+            f"""
+            QFrame#LogDisplayCard {{
+                background-color: {card_bg};
+                border: 1px solid {card_border};
+                border-radius: {CARD_RADIUS}px;
+            }}
+            QLabel#LogPanelTitle {{
+                color: {palette.text_primary};
+                font-size: 13px;
+                font-weight: 600;
+                background: transparent;
+                border: none;
+            }}
+            QFrame#LogPanelDivider {{
+                background-color: {divider_color};
+                border: none;
+            }}
+            """
+        )
+        for chip in self._chips.values():
+            chip.refresh_theme()
+        self._view.restyle()
+        self._rebuild_view()
+
+    def _active_filter(self) -> str:
+        return next((key for key, chip in self._chips.items() if chip.isChecked()), 'all')
+
+    def _matches(self, entry: LogEntry) -> bool:
+        key = self._active_filter()
+        if key == 'all':
+            return True
+        if key == 'problems':
+            return entry.level in ('warning', 'error')
+        return entry.important
+
+    def _update_chips(self) -> None:
+        problems = sum(1 for entry in self._entries if entry.level in ('warning', 'error'))
+        self._chips['problems'].set_count(problems)
+        for chip in self._chips.values():
+            chip.refresh_theme()
+
+    def _rebuild_view(self, *_args) -> None:
+        if not self.isVisible():
+            self._dirty = True
+            self._update_chips()
+            return
+        self._dirty = False
+        self._update_chips()
+        filtered = [entry for entry in self._entries if self._matches(entry)]
+        self._view.set_entries(filtered)
+        self._on_scrolled()
+
+    def _on_scrolled(self, *_args) -> None:
+        away = not self._view.at_bottom()
+        self.auto_scroll = not away
+        if self._latest_btn.isVisible() != away:
+            self._latest_btn.setVisible(away)
+            self._place_latest_btn()
+
+    def _place_latest_btn(self) -> None:
+        self._latest_btn.adjustSize()
+        self._latest_btn.move(
+            max(0, self.width() - self._latest_btn.width() - 18),
+            max(0, self.height() - self._latest_btn.height() - 16),
+        )
+        self._latest_btn.raise_()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place_latest_btn()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._dirty:
+            self._rebuild_view()
+
+    def _open_log_folder(self) -> None:
+        log_dir = Path(os_utils.get_path_under_work_dir('.log'))
+        log_dir.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir)))
+
+    def _copy_all(self) -> None:
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(self._view.toPlainText())
+
+    # ---------- 兼容旧接口 ----------
+
+    def clear(self) -> None:
+        self.receiver.clear_logs()
+        self._entries.clear()
+        self._dirty = False
+        self._update_chips()
+        self._view.set_entries([])
+
+    def start(self, clear_log: bool = False) -> None:
+        if clear_log or not self.is_pause:
             self.clear()
-        self.init_color()
         self.receiver.update = True
-        if not self.is_running:
-            self.is_running = True
-        if not self.is_pause:
-            self.receiver.clear_logs()
-            self.clear()
+        self.is_running = True
+        self.is_pause = False
         self.auto_scroll = True
-        self.update_timer.start(self.update_frequency)
+        self.update_timer.start()
 
-    def pause(self):
-        """停止日志显示"""
-        if self.is_running:
-            self.is_running = False
+    def pause(self) -> None:
+        self.is_running = False
         self.is_pause = True
         self.auto_scroll = False
         self.update_timer.stop()
-        self.scroll_reset_timer.stop()
         self.receiver.update = False
 
-    def stop(self):
-        """停止日志显示"""
-        if self.is_running:
-            self.is_running = False
-        if self.is_pause:
-            self.is_pause = False
+    def stop(self) -> None:
+        self.is_running = False
+        self.is_pause = False
         self.auto_scroll = False
         self.update_timer.stop()
-        self.scroll_reset_timer.stop()
-        self.update_logs()  # 停止后 最后更新一次日志
+        self.update_logs()
         self.receiver.update = False
 
     def update_logs(self) -> None:
-        """更新日志显示区域"""
-        new_logs = self.receiver.get_new_logs()
-        # 格式化日志
-        if len(new_logs) != 0:
-            formatted_logs = self._format_logs(new_logs)  
-            self.appendHtml(formatted_logs)
-        if self.auto_scroll:
-            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())  # 滚动到最新位置
-
-    def mousePressEvent(self, event: QMouseEvent):
-        """处理鼠标点击事件"""
-        self._mouse_button_down = True
-        self.auto_scroll = False
-        super().mousePressEvent(event)
-        self.scroll_reset_timer.stop()
-
-    def mouseReleaseEvent(self, event: QMouseEvent):
-        """处理鼠标释放事件"""
-        self._mouse_button_down = False
-        super().mouseReleaseEvent(event)
-        self.scroll_reset_timer.start(15000)  # 15秒
-
-    def _on_user_wheel_scroll(self):
-        """处理用户滚轮滚动事件"""
-        self.auto_scroll = False
-        self.scroll_reset_timer.start(15000)  # 15秒
-
-    def _enable_auto_scroll(self):
-        """在用户滚动一段时间后恢复自动滚动"""
-        if self.is_running and not self.is_pause and not self.textCursor().hasSelection():
-            self.auto_scroll = True
-
-    def handle_scroll_change(self, value: int):
-        """处理滚动条值变化事件"""
-        if self._mouse_button_down:  # 如果鼠标按钮仍被按下，则不恢复自动滚动
+        new_entries = self.receiver.get_new_logs()
+        if not new_entries:
             return
-
-        scrollbar = self.verticalScrollBar()
-        is_at_bottom = scrollbar.value() == scrollbar.maximum()
-        is_scrollable = scrollbar.maximum() > scrollbar.minimum()
-
-        if not self.auto_scroll: 
-            if is_at_bottom and is_scrollable:
-                if self.is_running and not self.is_pause:
-                    self.auto_scroll = True
-                self.scroll_reset_timer.stop()
-
-    def eventFilter(self, obj, event: QEvent):
-        if event.type() == QEvent.Type.Wheel:
-            self.userWheelScroll.emit()
-        return super().eventFilter(obj, event)
-
-    def _format_logs(self, log_list: list[str]) -> str:
-        """格式化日志"""
-        formatted_logs = []
-        formatted_log = ""
-
-        for log_item in log_list:
-            formatted_log = log_item
-            
-            # 1. 先处理红色错误关键字
-            error_keywords = ['失败', '错误', '异常', '警告', 'ERROR', 'WARNING', 'FAIL', 'Exception', 'Error']
-            for keyword in error_keywords:
-                if keyword in formatted_log:
-                    formatted_log = formatted_log.replace(
-                        keyword, 
-                        f'<span style="color: {self._error_color}; font-weight: bold;">{keyword}</span>'
-                    )
-            
-            # 2. 再处理绿色方括号内容(注意避免重复处理已经有HTML标签的部分)
-            if '[' in log_item and ']' in log_item:
-                # 使用正则表达式来更精确地处理方括号，避免与HTML标签冲突
-
-                pattern = r'\[([^\]]+)\]'
-                
-                def replace_brackets(match):
-                    content = match.group(1)
-                    # 检查是否已经被HTML标签包围(避免重复处理)
-                    if '<span' in content or '</span>' in content:
-                        return match.group(0)  # 返回原始内容
-                    return f'[<span style="color: {self._color};">{content}</span>]'
-                
-                formatted_log = re.sub(pattern, replace_brackets, formatted_log)
-                
-            formatted_logs.append(formatted_log)
-
-        # 检查是否有日志
-        if len(log_list) <= 1:
-            return formatted_log
-        else:
-            return '<br>'.join(formatted_logs)
+        self._entries.extend(new_entries)
+        if len(self._entries) > MAX_LINES:
+            del self._entries[:-MAX_LINES]
+        if not self.isVisible():
+            self._dirty = True
+            self._update_chips()
+            return
+        batch = [entry for entry in new_entries if self._matches(entry)]
+        self._update_chips()
+        if batch:
+            self._view.append_entries(batch)

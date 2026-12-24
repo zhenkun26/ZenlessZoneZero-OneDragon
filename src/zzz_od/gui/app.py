@@ -150,12 +150,10 @@ try:
             self.one_dragon_interface = ZOneDragonInterface(self.ctx, parent=self)
             self.add_sub_interface(self.one_dragon_interface, position=NavigationItemPosition.SCROLL)
 
-            # 应用运行
-            from zzz_od.gui.view.standalone.zzz_standalone_app_interface import (
-                ZStandaloneAppInterface,
-            )
-            self.standalone_interface = ZStandaloneAppInterface(self.ctx, parent=self)
-            self.add_sub_interface(self.standalone_interface, position=NavigationItemPosition.SCROLL)
+            # 日志（独立可视化运行日志页，取代原侧边栏「单一运行」）
+            from zzz_od.gui.view.log.log_interface import LogInterface
+            self.log_interface = LogInterface(self.ctx, parent=self)
+            self.add_sub_interface(self.log_interface, position=NavigationItemPosition.SCROLL)
 
             # 画中画
             if sys.platform == 'win32':
@@ -244,7 +242,7 @@ try:
             from zzz_od.gui.background_download import BackgroundImageDownloader
             from zzz_od.gui.page_backdrop import PageBackdrop
 
-            task_pages = (self.game_assistant_interface, self.one_dragon_interface, self.standalone_interface)
+            task_pages = (self.game_assistant_interface, self.one_dragon_interface, self.log_interface)
             for page in task_pages:
                 page.set_backdrop_mode(True)
             self._backdrop_pages = (self.overview_interface, *task_pages)

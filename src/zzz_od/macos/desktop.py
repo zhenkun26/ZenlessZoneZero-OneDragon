@@ -6,13 +6,23 @@ from threading import Lock, current_thread, main_thread
 import AppKit
 from PySide6.QtCore import QCoreApplication, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QFileDialog, QWidget
 from qfluentwidgets import FluentIcon, PushButton, SettingCardGroup
 
+from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.view.setting.setting_env_interface import SettingEnvInterface
 from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
+    ComboBoxSettingCard,
+)
+from one_dragon_qt.widgets.setting_card.expand_setting_card_group import (
+    ExpandSettingCardGroup,
+)
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
+from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
+from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
+from zzz_od.config.game_config import LauncherTypeEnum
 from zzz_od.gui.view.setting.setting_game_interface import SettingGameInterface
 from zzz_od.macos.context import MacCloudContext
 from zzz_od.macos.focus_watch import FocusWatch
@@ -117,17 +127,83 @@ class MacSettingEnvInterface(SettingEnvInterface):
 class MacSettingGameInterface(SettingGameInterface):
     def get_content_widget(self) -> QWidget:
         content = Column()
+
+        # 系统权限
+        perm_group = SettingCardGroup(gt('系统权限'))
         self.permissions = DesktopPermissionCard(self.ctx)
-        content.add_widget(self.permissions)
+        perm_group.addSettingCard(self.permissions)
+        content.add_widget(perm_group)
+
+        # 启动器与更新（待验证）
+        compat_group = SettingCardGroup(gt('兼容预留'))
+        self._launcher_group = ExpandSettingCardGroup(
+            icon=FluentIcon.UPDATE,
+            title='通过启动器更新游戏',
+            content='待验证（目前还在开发）',
+        )
+        self.update_via_launcher_switch = SwitchSettingCard(
+            icon=FluentIcon.UPDATE,
+            title='通过启动器更新游戏',
+        )
+        self._launcher_group.addHeaderWidget(self.update_via_launcher_switch.btn)
+
+        self.launcher_path_card = PushSettingCard(
+            icon=FluentIcon.FOLDER,
+            title='启动器路径',
+            text='选择',
+            content='未设置',
+        )
+        self.launcher_path_card.clicked.connect(self._choose_launcher_path)
+        self._launcher_group.addSettingCard(self.launcher_path_card)
+
+        self.launcher_type_opt = ComboBoxSettingCard(
+            icon=FluentIcon.GAME,
+            title='启动器类型',
+            options_enum=LauncherTypeEnum,
+        )
+        self._launcher_group.addSettingCard(self.launcher_type_opt)
+
+        self.update_game_timeout_opt = SpinBoxSettingCard(
+            icon=FluentIcon.STOP_WATCH,
+            title='更新游戏超时时间（时）',
+            minimum=1,
+            maximum=24,
+        )
+        self._launcher_group.addSettingCard(self.update_game_timeout_opt)
+        compat_group.addSettingCard(self._launcher_group)
+        content.add_widget(compat_group)
+
+        # 按键设置
+        key_group = SettingCardGroup(gt('按键设置'))
         self._keyboard_group = self._get_keyboard_group()
         self.permissions.key_recording_available.connect(self._keyboard_group.setEnabled)
-        content.add_widget(self._keyboard_group)
+        key_group.addSettingCard(self._keyboard_group)
+        content.add_widget(key_group)
+
         content.add_stretch(1)
         return content
 
     def _bind_game_settings(self) -> None:
+        cfg = self.ctx.game_config
+        self.update_via_launcher_switch.init_with_adapter(cfg.get_prop_adapter('update_via_launcher'))
+        self.launcher_type_opt.init_with_adapter(cfg.get_prop_adapter('launcher_title_name'))
+        self.update_game_timeout_opt.init_with_adapter(cfg.get_prop_adapter('update_game_timeout'))
+
+        self.launcher_path_card.setContent(cfg.launcher_path or gt('未设置'))
         self._bind_keyboard_settings()
         self.permissions.refresh()
+
+    def _choose_launcher_path(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            gt('选择启动器路径'),
+            '',
+            gt('应用或脚本 (*.app *.exe *.bat *.cmd *.ps1)'),
+        )
+        if not path:
+            return
+        self.ctx.game_config.launcher_path = path
+        self.launcher_path_card.setContent(path)
 
 
 class DesktopPermissionCard(PushSettingCard):

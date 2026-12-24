@@ -12,6 +12,12 @@ class GamepadTypeEnum(Enum):
     DS4 = ConfigItem('DS4', 'ds4')
 
 
+class LauncherTypeEnum(Enum):
+
+    MIHOYO = ConfigItem('米哈游启动器', '米哈游启动器')
+    HOYOPLAY = ConfigItem('HoYoPlay', 'HoYoPlay')
+
+
 class GamepadActionEnum(Enum):
     """后台模式下用手柄按键替代点击的逻辑动作。
 
@@ -296,3 +302,75 @@ class GameConfig(BasicGameConfig):
     @gamepad_turn_speed.setter
     def gamepad_turn_speed(self, new_value: float):
         self.update('gamepad_turn_speed', new_value)
+
+    @property
+    def update_via_launcher(self) -> bool:
+        """是否通过启动器更新游戏（Windows 本地客户端兼容预留）。"""
+        return self.get('update_via_launcher', False)
+
+    @update_via_launcher.setter
+    def update_via_launcher(self, new_value: bool) -> None:
+        self.update('update_via_launcher', new_value)
+
+    @property
+    def launcher_path(self) -> str:
+        """启动器路径（Windows 本地客户端兼容预留）。"""
+        return self.get('launcher_path', '')
+
+    @launcher_path.setter
+    def launcher_path(self, new_value: str) -> None:
+        self.update('launcher_path', new_value)
+
+    @property
+    def launcher_title_name(self) -> str:
+        """启动器类型名称。"""
+        return self.get('launcher_title_name', LauncherTypeEnum.MIHOYO.value.value)
+
+    @launcher_title_name.setter
+    def launcher_title_name(self, new_value: str) -> None:
+        self.update('launcher_title_name', new_value)
+
+    @property
+    def update_game_timeout(self) -> int:
+        """更新游戏超时时间（小时）。"""
+        return self.get('update_game_timeout', 2)
+
+    @update_game_timeout.setter
+    def update_game_timeout(self, new_value: int) -> None:
+        self.update('update_game_timeout', new_value)
+
+    @property
+    def game_optimization_enable(self) -> bool:
+        """是否启用游戏优化总开关。"""
+        return self.get('game_optimization_enable', False)
+
+    @game_optimization_enable.setter
+    def game_optimization_enable(self, new_value: bool) -> None:
+        self.update('game_optimization_enable', new_value)
+
+    @property
+    def auto_set_resolution_enable(self) -> bool:
+        """运行时是否自动修改分辨率并关闭自动 HDR（Windows 本地客户端兼容预留）。"""
+        return self.get('auto_set_resolution_enable', False)
+
+    @auto_set_resolution_enable.setter
+    def auto_set_resolution_enable(self, new_value: bool) -> None:
+        self.update('auto_set_resolution_enable', new_value)
+
+    @property
+    def auto_lower_graphics_enable(self) -> bool:
+        """任务期间是否临时降低画质（Windows 本地客户端兼容预留）。"""
+        return self.get('auto_lower_graphics_enable', False)
+
+    @auto_lower_graphics_enable.setter
+    def auto_lower_graphics_enable(self, new_value: bool) -> None:
+        self.update('auto_lower_graphics_enable', new_value)
+
+    @property
+    def auto_battle_detect_enable(self) -> bool:
+        """是否启用自动战斗和二倍速检测（兼容预留）。"""
+        return self.get('auto_battle_detect_enable', False)
+
+    @auto_battle_detect_enable.setter
+    def auto_battle_detect_enable(self, new_value: bool) -> None:
+        self.update('auto_battle_detect_enable', new_value)

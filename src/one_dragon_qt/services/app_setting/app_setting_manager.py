@@ -362,12 +362,19 @@ class AppSettingManager(QObject):
 
     @staticmethod
     def _find_pivot_navigator(widget: QWidget) -> PivotNavigatorInterface | None:
-        """沿父链向上查找最近的 PivotNavigatorInterface。"""
+        """沿父链向上查找最近的 PivotNavigatorInterface 或兼容页面栈容器。"""
         from one_dragon_qt.widgets.pivot_navi_interface import PivotNavigatorInterface
 
         current = widget
         while current is not None:
-            if isinstance(current, PivotNavigatorInterface):
+            if (
+                isinstance(current, PivotNavigatorInterface)
+                or (
+                    hasattr(current, 'push_setting_interface')
+                    and hasattr(current, 'reset_all_setting_interfaces')
+                    and hasattr(current, 'stacked_widget')
+                )
+            ):
                 return current
             current = current.parent()
         return None

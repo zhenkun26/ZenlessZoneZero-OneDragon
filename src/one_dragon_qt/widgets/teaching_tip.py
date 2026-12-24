@@ -144,7 +144,8 @@ class TeachingTip(qtTeachingTip):
                 return super().eventFilter(obj, e)
             global_pos = e.globalPosition().toPoint()
             if not self._bubble_global_rect().contains(global_pos):
-                self.close()
+                # 延后到下一帧关闭，避免在 macOS 事件分发期间同步销毁 Qt.Tool 窗口导致崩溃
+                QTimer.singleShot(0, self.close)
         elif e.type() == QEvent.Type.Wheel:
             # Wheel 在 scroll area 处理之前触发，延到下一帧读取新位置
             QTimer.singleShot(0, self._follow_target)

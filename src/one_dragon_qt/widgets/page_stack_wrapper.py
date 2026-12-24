@@ -25,6 +25,11 @@ class PageStackWrapper(QWidget):
         layout.addWidget(self._page_stack)
 
     @property
+    def root_interface(self) -> BaseInterface:
+        """被包装的根页面，不受当前是否推入二级设置影响。"""
+        return self._sub_interface
+
+    @property
     def is_secondary_shown(self) -> bool:
         return self._page_stack.currentWidget() is not self._sub_interface
 

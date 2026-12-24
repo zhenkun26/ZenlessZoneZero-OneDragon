@@ -142,10 +142,24 @@ class AppRunInterface(VerticalScrollInterface):
     def on_interface_shown(self) -> None:
         VerticalScrollInterface.on_interface_shown(self)
         self.ctx.listen_event(ContextKeyboardEventEnum.PRESS.value, self._on_key_press)
+        # 运行可能由其他页面发起（如总览、日志页），只监听自己的 AppRunner 会一直显示空闲
+        for event in (
+            ApplicationRunContextStateEventEnum.START,
+            ApplicationRunContextStateEventEnum.PAUSE,
+            ApplicationRunContextStateEventEnum.STOP,
+            ApplicationRunContextStateEventEnum.RESUME,
+        ):
+            self.ctx.run_context.event_bus.listen_event(event, self._on_run_context_event)
+        self.on_context_state_changed()
 
     def on_interface_hidden(self) -> None:
         VerticalScrollInterface.on_interface_hidden(self)
         self.ctx.unlisten_all_event(self)
+        self.ctx.run_context.event_bus.unlisten_all_event(self)
+
+    def _on_run_context_event(self, _event: ContextEventItem) -> None:
+        """事件回调不在界面线程，借 AppRunner 的信号转回界面线程刷新。"""
+        self.app_runner.state_changed.emit()
 
     def _on_key_press(self, event: ContextEventItem) -> None:
         """
@@ -173,7 +187,9 @@ class AppRunInterface(VerticalScrollInterface):
         if self.ctx.run_context.is_context_running:
             text = gt('暂停')
             icon = FluentIcon.PAUSE
-            self.log_card.start()  # 开始日志更新
+            # 同一次运行会多次刷新状态，重复 start 会清空已显示的日志
+            if not self.log_card.is_running:
+                self.log_card.start()  # 开始日志更新
         elif self.ctx.run_context.is_context_pause:
             text = gt('继续')
             icon = FluentIcon.PLAY

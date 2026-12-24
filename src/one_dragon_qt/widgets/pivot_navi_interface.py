@@ -23,7 +23,6 @@ from one_dragon_qt.common.design_tokens import (
     CARD_RADIUS,
     CONTROL_RADIUS,
     current_palette,
-    translucent,
 )
 from one_dragon_qt.widgets.base_interface import BaseInterface
 from one_dragon_qt.widgets.page_stack_wrapper import PageStackWrapper
@@ -47,8 +46,8 @@ class PivotNavigatorInterface(BaseInterface):
     MASTER_PANEL_WIDTH = 216
     SHOW_PANEL_MIN_ITEMS = 2
     SHOW_SEARCH_MIN_ITEMS = 4
-    # 背景之上的面板不透明度。卡片外还有直接显示的说明文字，低于此值时在复杂底图上难以辨认
-    BACKDROP_PANEL_ALPHA = 0.8
+    # 与首页「总览」保持一致：背景叠加 15% 蒙版，面板表面 60% 不透明
+    BACKDROP_PANEL_ALPHA = 0.6
 
     def __init__(
         self,
@@ -145,9 +144,12 @@ class PivotNavigatorInterface(BaseInterface):
             item.setIcon(self._icon_for_sub_interface(sub_interface))
         palette = current_palette(isDarkTheme())
         if self._backdrop_mode:
+            dark = isDarkTheme()
+            card_bg = 'rgba(39, 39, 39, 153)' if dark else 'rgba(255, 255, 255, 153)'
+            card_border = 'rgba(255, 255, 255, 13)' if dark else 'rgba(0, 0, 0, 13)'
             panel_style = (
-                f'background-color: {translucent(palette.surface_subtle, self.BACKDROP_PANEL_ALPHA)};'
-                f'border: none; border-radius: {CARD_RADIUS}px;'
+                f'background-color: {card_bg};'
+                f'border: 1px solid {card_border}; border-radius: {CARD_RADIUS}px;'
             )
             self.stacked_widget.setStyleSheet(f'QStackedWidget#PivotContent {{ {panel_style} }}')
         else:

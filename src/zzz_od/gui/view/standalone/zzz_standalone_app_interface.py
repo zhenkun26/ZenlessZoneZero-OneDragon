@@ -8,14 +8,14 @@ from zzz_od.gui.view.standalone.zzz_standalone_app_run_interface import (
 
 
 class ZStandaloneAppInterface(PivotNavigatorInterface):
-    """侧边栏「应用运行」入口，里面是独立应用运行页。"""
+    """侧边栏「单一运行」入口，展开展示所有可单独执行的行为。"""
 
     def __init__(self, ctx: ZContext, parent=None) -> None:
         self.ctx: ZContext = ctx
         PivotNavigatorInterface.__init__(
             self,
             object_name='standalone_interface',
-            nav_text_cn='应用运行',
+            nav_text_cn='单一运行',
             nav_icon=FluentIcon.APPLICATION,
             parent=parent,
         )

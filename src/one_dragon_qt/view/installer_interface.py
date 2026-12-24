@@ -852,7 +852,7 @@ class InstallerInterface(VerticalScrollInterface):
         if not hasattr(self, 'log_receiver') or not hasattr(self, 'log_display_label'):
             return
 
-        new_logs = self.log_receiver.get_new_logs()
+        new_logs = [entry.text for entry in self.log_receiver.get_new_logs()]
         if new_logs:
             latest_log = new_logs[-1]
             # 找到最新一行包含中文字符的日志

@@ -152,10 +152,22 @@ class MainAppWindowBase(AppWindowBase):
         base_interface = self.stackedWidget.currentWidget()
         self._update_back_btn_for_interface(base_interface)
 
+    @staticmethod
+    def _is_page_stack_navigator(interface: BaseInterface | None) -> bool:
+        """判断界面是否为支持二级页面栈与返回按钮的导航容器。"""
+        return interface is not None and (
+            isinstance(interface, PivotNavigatorInterface)
+            or (
+                hasattr(interface, 'secondary_state_changed')
+                and hasattr(interface, 'pop_setting_interface')
+                and hasattr(interface, 'stacked_widget')
+            )
+        )
+
     def _on_back_nav_clicked(self) -> None:
         """导航栏返回按钮的点击回调。"""
         current = self.stackedWidget.currentWidget()
-        if isinstance(current, PivotNavigatorInterface):
+        if self._is_page_stack_navigator(current):
             current.pop_setting_interface()
 
     def _on_secondary_state_changed(self, has_secondary: bool) -> None:
@@ -169,7 +181,7 @@ class MainAppWindowBase(AppWindowBase):
                 self._connected_pivot_navi.secondary_state_changed.disconnect(self._on_secondary_state_changed)
             self._connected_pivot_navi = None
 
-        if isinstance(interface, PivotNavigatorInterface):
+        if self._is_page_stack_navigator(interface):
             interface.secondary_state_changed.connect(self._on_secondary_state_changed)
             self._connected_pivot_navi = interface
             from one_dragon_qt.widgets.page_stack_wrapper import PageStackWrapper
@@ -346,7 +358,18 @@ class MainAppWindowBase(AppWindowBase):
                 )
             )
             sub_stacked = getattr(page, 'stacked_widget', None)
-            if sub_stacked is not None:
+            search_items = getattr(page, 'search_items', None)
+            if callable(search_items):
+                for item_id, item_title in search_items():
+                    entries.append(
+                        SearchEntry(
+                            title=item_title,
+                            subtitle=nav_text,
+                            link=f'page:{page_name}#{item_id}',
+                            keywords=(page_name, item_id, nav_text),
+                        )
+                    )
+            elif sub_stacked is not None:
                 for sub_idx in range(sub_stacked.count()):
                     sub_page = sub_stacked.widget(sub_idx)
                     if sub_page is None or not sub_page.objectName():

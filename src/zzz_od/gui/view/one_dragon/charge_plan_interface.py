@@ -1,5 +1,5 @@
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
     CaptionLabel,
     Dialog,
@@ -402,8 +402,11 @@ class MultiRewardEventConfigCard(MultiLineSettingCard):
 
 class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
 
-    def __init__(self, ctx: ZContext, parent=None):
+    config_changed = Signal()  # 用户改动了影响执行顺序的配置或计划列表
+
+    def __init__(self, ctx: ZContext, parent=None, *, embedded: bool = False):
         self.ctx: ZContext = ctx
+        self._embedded: bool = embedded
 
         VerticalScrollInterface.__init__(
             self,
@@ -413,6 +416,29 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         )
 
         self.config: ChargePlanConfig | None = None
+
+    def _init_layout(self) -> None:
+        if not self._embedded:
+            super()._init_layout()
+            return
+        if self._init:
+            return
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(6, 0, 6, 4)
+        main_layout.setSpacing(0)
+        content_widget = self._param_content_widget or self.get_content_widget()
+        content_widget.setObjectName('ChargePlanEmbeddedContent')
+        content_widget.setStyleSheet('QWidget#ChargePlanEmbeddedContent { background: transparent; }')
+        main_layout.addWidget(content_widget)
+        self._init = True
+
+    def _add_option_row(self, cards: list[QWidget]) -> None:
+        """嵌入「电量与养成」时可用宽度更窄，两张卡并排会把整页撑出横向滚动条。"""
+        if self._embedded:
+            for card in cards:
+                self.content_widget.add_widget(card)
+            return
+        self.content_widget.add_widget(HorizontalSettingCardGroup(cards, spacing=6))
 
     def get_content_widget(self) -> QWidget:
         self.content_widget = Column()
@@ -426,11 +452,13 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
 
         self.loop_opt = SwitchSettingCard(icon=FluentIcon.SYNC, title='循环执行', content='开启后，除本次已跳过的特训目标外，其余计划均已完成时会重置全部计划')
         self.skip_plan_opt = SwitchSettingCard(icon=FluentIcon.FLAG, title='跳过计划', content='开启后，某项计划因电量不足且无法恢复达标时，会依次尝试后续计划')
-        self.content_widget.add_widget(HorizontalSettingCardGroup([self.loop_opt, self.skip_plan_opt], spacing=6))
+        self._add_option_row([self.loop_opt, self.skip_plan_opt])
 
         self.daily_reset_plan_times_opt = SwitchSettingCard(icon=FluentIcon.HISTORY, title='每日重置', content='开启后，每天首次运行体力计划前，会将所有体力计划已运行次数清零')
         self.restore_charge_opt = ComboBoxSettingCard(icon=FluentIcon.ADD_TO, title='恢复电量', content='电量不足时尝试按所选方式有效补足缺口', options_enum=RestoreChargeEnum)
-        self.content_widget.add_widget(HorizontalSettingCardGroup([self.daily_reset_plan_times_opt, self.restore_charge_opt], spacing=6))
+        self._add_option_row([self.daily_reset_plan_times_opt, self.restore_charge_opt])
+        self.loop_opt.value_changed.connect(lambda _value: self.config_changed.emit())
+        self.daily_reset_plan_times_opt.value_changed.connect(lambda _value: self.config_changed.emit())
 
         self.double_reward_group = ExpandSettingCardGroup(
             icon=FluentIcon.FLAG,
@@ -470,6 +498,25 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
             self.area_patrol_double_reward_config_card
         )
 
+        # 新增计划放在列表前，方便直接添加
+        add_bar = QWidget(self.content_widget)
+        add_layout = QHBoxLayout(add_bar)
+        add_layout.setContentsMargins(0, 4, 0, 0)
+        add_layout.setSpacing(8)
+        self.plus_btn = PrimaryPushButton(icon=FluentIcon.ADD, text=gt('新增体力计划'), parent=add_bar)
+        self.plus_btn.clicked.connect(self._on_add_clicked)
+        add_layout.addWidget(self.plus_btn)
+        add_layout.addStretch(1)
+        self.content_widget.add_widget(add_bar)
+
+        # 创建可拖动的列表容器
+        self.drag_list = DraggableList()
+        self.drag_list.order_changed.connect(self._on_order_changed)
+        self.content_widget.add_widget(self.drag_list)
+
+        self.card_list: list[ChargePlanCard] = []
+
+        # 删除操作放在列表最下方右下角
         self.cancel_btn = PushButton(icon=FluentIcon.CANCEL, text=gt('撤销'))
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(self._on_cancel_clicked)
@@ -490,17 +537,6 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
             self.remove_all_btn
         ], icon=FluentIcon.DELETE, title='删除体力计划')
         self.content_widget.add_widget(self.remove_setting_card)
-
-        # 创建可拖动的列表容器
-        self.drag_list = DraggableList()
-        self.drag_list.order_changed.connect(self._on_order_changed)
-        self.content_widget.add_widget(self.drag_list)
-
-        self.card_list: list[ChargePlanCard] = []
-
-        self.plus_btn = PrimaryPushButton(text=gt('新增'))
-        self.plus_btn.clicked.connect(self._on_add_clicked)
-        self.content_widget.add_widget(self.plus_btn, stretch=1)
 
         return self.content_widget
 
@@ -534,6 +570,7 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
     def on_double_reward_changed(self, value: bool) -> None:
         self.combat_simulation_double_reward_config_card.setEnabled(value)
         self.area_patrol_double_reward_config_card.setEnabled(value)
+        self.config_changed.emit()
 
     def set_combat_simulation_double_reward_config(self, config: ChargePlanItem) -> None:
         self.config.combat_simulation_double_reward_config = config
@@ -566,6 +603,7 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         # 更新所有卡片的显示
         for idx, plan in enumerate(plan_list):
             self.card_list[idx].update_item(plan, idx)
+        self.config_changed.emit()
 
     def _on_add_clicked(self) -> None:
         from zzz_od.gui.view.one_dragon.charge_plan_dialog import ChargePlanDialog
@@ -577,6 +615,7 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
 
     def _on_plan_item_changed(self, idx: int, plan: ChargePlanItem) -> None:
         self.config.update_plan(idx, plan)
+        self.config_changed.emit()
 
     def _on_plan_item_deleted(self, idx: int) -> None:
         self.config.delete_plan(idx)

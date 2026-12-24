@@ -441,6 +441,8 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
             if not self._application_registered:  # 只需要注册一次
                 self.register_application_factory()
                 self.app_group_manager.set_default_apps(self.run_context.default_group_apps)
+                # 界面可能在注册完成前就读过应用组，那时缓存下来的是空列表
+                self.app_group_manager.clear_config_cache()
                 self._application_registered = True
 
             self.init_ocr()

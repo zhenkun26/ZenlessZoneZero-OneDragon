@@ -173,14 +173,15 @@ def navigate(window, link: str) -> bool:
             return bool(page.show_document(target.page, target.anchor))
 
         if target.item:
+            # 自带定位能力的页面优先：它的子页可能尚未创建，直接切页面栈也会漏掉左侧选中状态
+            locate = getattr(page, 'locate', None)
+            if callable(locate) and locate(target.item):
+                return True
             sub_stacked = getattr(page, 'stacked_widget', None)
             sub_page = _find_in_stacked(sub_stacked, target.item)
             if sub_page is not None and sub_stacked is not None:
                 sub_stacked.setCurrentWidget(sub_page)
                 return True
-            locate = getattr(page, 'locate', None)
-            if callable(locate):
-                return bool(locate(target.item))
             child = page.findChild(QWidget, target.item)
             if child is not None:
                 highlight_widget(child)
