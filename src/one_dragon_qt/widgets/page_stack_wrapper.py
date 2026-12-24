@@ -10,6 +10,7 @@ class PageStackWrapper(QWidget):
     def __init__(self, sub_interface: BaseInterface, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName(sub_interface.objectName())
+        self.nav_text: str = sub_interface.nav_text
         self._sub_interface = sub_interface
         self._secondary_content: QWidget | None = None
 

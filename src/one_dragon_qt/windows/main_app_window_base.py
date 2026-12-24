@@ -4,7 +4,7 @@ import contextlib
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Signal
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QMessageBox
 from qfluentwidgets import (
     InfoBar,
@@ -98,6 +98,7 @@ class MainAppWindowBase(AppWindowBase):
             lambda: self.set_developer_mode(True)
         )
         self._apply_developer_mode_visibility()
+        self._fit_height_to_navigation()
 
         self.context_notify_signal.connect(self._show_context_notify)
         self.ctx.listen_event(ContextNotifyEvent.EVENT_ID, self._emit_context_notify)
@@ -108,11 +109,43 @@ class MainAppWindowBase(AppWindowBase):
         self.context_app_setting_refresh_signal.connect(self._refresh_app_setting_entries)
         self.ctx.listen_event(ContextAppSettingRefreshEvent.EVENT_ID, self._emit_app_setting_refresh)
 
+        self._search_popup = None
+        self._search_shortcut = QShortcut(QKeySequence('Ctrl+K'), self)
+        self._search_shortcut.activated.connect(self.open_search)
+
     def create_sub_interface(self) -> None:
+        from one_dragon_qt.widgets.nav_search_box import NavigationSearchBox
+
         # 导航栏返回按钮（最上方，在子界面之前添加）
         self._back_nav_btn = BackNavigationButton(on_click=self._on_back_nav_clicked, parent=self)
         self.add_nav_widget(self._back_nav_btn)
+        # 全局搜索入口（Cmd/Ctrl+K），窄栏模式下以紧凑放大镜图标显示
+        self._nav_search_box = NavigationSearchBox(parent=self)
+        self._nav_search_box.setCompacted(True)
+        self._nav_search_box.setFixedSize(64, 36)
+        self.navigationInterface.insertWidget(
+            -1,
+            'nav_search_box',
+            self._nav_search_box,
+            self.open_search,
+        )
         # 子类应 super().create_sub_interface() 后添加各自的界面
+
+    def _fit_height_to_navigation(self) -> None:
+        """屏幕放得下时增高窗口以完整显示导航栏，放不下时由导航栏中段滚动。"""
+        navigation = self.navigationInterface
+        needed = (
+            navigation.minimumSizeHint().height()
+            - navigation.scrollArea.minimumSizeHint().height()
+            + navigation.scrollWidget.sizeHint().height()
+        )
+        available = self.screen().availableGeometry()
+        height = min(max(self.height(), needed), available.height())
+        if height == self.height():
+            return
+        self.resize(self.width(), height)
+        bottom_y = available.y() + available.height() - height
+        self.move(self.x(), max(available.y(), min(self.y(), bottom_y)))
 
     def init_interface_on_shown(self, index: int) -> None:
         super().init_interface_on_shown(index)
@@ -206,7 +239,17 @@ class MainAppWindowBase(AppWindowBase):
         self.download_queue_dialog.show_queue()
 
     def show_download_queue_added_tip(self, resource_title: str) -> None:
-        """在标题栏下载入口旁提示资源已经加入队列。"""
+        """在标题栏下载入口旁（精简标题栏下用 InfoBar）提示资源已经加入队列。"""
+        if not self.titleBar.downloadQueueButton.isVisible():
+            InfoBar.success(
+                title=gt('已加入下载队列'),
+                content=f'{resource_title} · {gt("前往「设置 → 关于与工具」查看进度")}',
+                isClosable=True,
+                duration=2500,
+                position=InfoBarPosition.TOP_RIGHT,
+                parent=self,
+            )
+            return
         if self._download_queue_tip is not None:
             with contextlib.suppress(RuntimeError):
                 self._download_queue_tip.close()
@@ -276,6 +319,58 @@ class MainAppWindowBase(AppWindowBase):
         self._closing_after_cancel = True
         self.show_download_queue()
         event.ignore()
+
+    def navigate(self, link: str) -> bool:
+        """统一界面跳转入口（供全局搜索、帮助文档链接、设置卡跳转复用）。"""
+        from one_dragon_qt.common.navigation import navigate as dispatch_navigate
+
+        return dispatch_navigate(self, link)
+
+    def collect_search_entries(self) -> list:
+        """收集当前主窗口中所有可搜索的一级/二级页面条目。"""
+        from one_dragon_qt.widgets.search_popup import SearchEntry
+
+        entries: list[SearchEntry] = []
+        for idx in range(self.stackedWidget.count()):
+            page = self.stackedWidget.widget(idx)
+            if page is None or not page.objectName():
+                continue
+            page_name = page.objectName()
+            nav_text = getattr(page, 'nav_text', '') or page_name
+            entries.append(
+                SearchEntry(
+                    title=nav_text,
+                    subtitle='页面',
+                    link=f'page:{page_name}',
+                    keywords=(page_name,),
+                )
+            )
+            sub_stacked = getattr(page, 'stacked_widget', None)
+            if sub_stacked is not None:
+                for sub_idx in range(sub_stacked.count()):
+                    sub_page = sub_stacked.widget(sub_idx)
+                    if sub_page is None or not sub_page.objectName():
+                        continue
+                    sub_name = sub_page.objectName()
+                    sub_text = getattr(sub_page, 'nav_text', '') or sub_name
+                    entries.append(
+                        SearchEntry(
+                            title=sub_text,
+                            subtitle=nav_text,
+                            link=f'page:{page_name}#{sub_name}',
+                            keywords=(page_name, sub_name, nav_text),
+                        )
+                    )
+        return entries
+
+    def open_search(self, *_args) -> None:
+        """打开 Cmd+K / Ctrl+K 全局搜索弹窗。"""
+        from one_dragon_qt.widgets.search_popup import SearchPopup
+
+        if self._search_popup is None:
+            self._search_popup = SearchPopup(self)
+        self._search_popup.set_entries(self.collect_search_entries())
+        self._search_popup.open_popup()
 
     def on_ctx_ready(self) -> None:
         """在 ctx.init() 完成后调用，执行设置提供者扫描"""

@@ -1,4 +1,6 @@
-from PySide6.QtCore import QSize, Qt, QUrl, Signal
+import sys
+
+from PySide6.QtCore import QRect, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
@@ -22,7 +24,9 @@ from qfluentwidgets import (
 from qfluentwidgets.common.animation import BackgroundAnimationWidget
 from qfluentwidgets.components.widgets.frameless_window import FramelessWindow
 from qfluentwidgets.window.stacked_widget import StackedWidget
+from qframelesswindow import TitleBarBase
 
+from one_dragon_qt.common.design_tokens import TITLE_BAR_HEIGHT
 from one_dragon_qt.utils.layout_utils import apply_shadow
 
 
@@ -66,15 +70,38 @@ class PhosWindow(MSFluentWindow, PhosFluentWindowBase):
         self.hBoxLayout.setSpacing(0)
         self.hBoxLayout.setContentsMargins(0, 0, 0, 0)
         self.hBoxLayout.setStretchFactor(self.areaWidget, 1)
-        self.areaLayout.setContentsMargins(11, 32, 11, 0)
+        self.areaLayout.setContentsMargins(11, TITLE_BAR_HEIGHT, 11, 0)
         self.titleBar.raise_()
         self.titleBar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+
+        # macOS 使用原生红黄绿窗口按钮（NSWindow / AX 控件）并预留侧栏顶部空间
+        if sys.platform == 'darwin':
+            self.navigationInterface.vBoxLayout.setContentsMargins(0, TITLE_BAR_HEIGHT, 0, 5)
+            self.setSystemTitleBarButtonVisible(True)
+            self._hide_custom_title_bar_buttons(self.titleBar)
 
         # 样式
         FluentStyleSheet.FLUENT_WINDOW.apply(self.stackedWidget)
 
         # 函数
         qconfig.themeChangedFinished.connect(self._onThemeChangedFinished)
+
+    @staticmethod
+    def _hide_custom_title_bar_buttons(titleBar) -> None:
+        """在 macOS 上隐藏 qframelesswindow 自绘的 Windows 风格最小化/最大化/关闭按钮。"""
+        if isinstance(titleBar, TitleBarBase):
+            titleBar.minBtn.hide()
+            titleBar.maxBtn.hide()
+            titleBar.closeBtn.hide()
+
+    def setTitleBar(self, titleBar):
+        super().setTitleBar(titleBar)
+        if sys.platform == 'darwin' and self.isSystemButtonVisible():
+            self._hide_custom_title_bar_buttons(titleBar)
+
+    def systemTitleBarRect(self, size: QSize) -> QRect:
+        """macOS 原生红黄绿按钮区域：居中对齐左侧导航栏顶部。"""
+        return QRect(0, 0 if self.isFullScreen() else 2, 72, size.height())
 
     # 根据主题获取对应的背景色
     def _normalBackgroundColor(self):
@@ -83,10 +110,19 @@ class PhosWindow(MSFluentWindow, PhosFluentWindowBase):
         else:
             return self._lightBackgroundColor
 
+    def update_title_bar_geometry(self) -> None:
+        """根据左侧导航栏可见性动态调整标题栏位置与宽度。"""
+        # 首次 resize 早于子控件显示，此时 isVisible() 恒为 False，只能看导航栏是否被主动隐藏
+        if self.navigationInterface.isHidden():
+            offset_x = 0
+        else:
+            offset_x = max(88, self.navigationInterface.width())
+        self.titleBar.move(offset_x, 0)
+        self.titleBar.resize(max(0, self.width() - offset_x), self.titleBar.height())
+
     # 调整标题栏位置
     def resizeEvent(self, e):
-        self.titleBar.move(88, 0)
-        self.titleBar.resize(self.width() - 88, self.titleBar.height())
+        self.update_title_bar_geometry()
 
 
 class PhosTitleBar(SplitTitleBar):
@@ -104,7 +140,7 @@ class PhosTitleBar(SplitTitleBar):
         super(SplitTitleBar, self).__init__(parent)
 
         # 设置标题栏的固定高度
-        self.setFixedHeight(32)
+        self.setFixedHeight(TITLE_BAR_HEIGHT)
 
         # 窗口图标
         self.iconLabel = QLabel(self)
@@ -181,6 +217,10 @@ class PhosTitleBar(SplitTitleBar):
 
         self.hBoxLayout.insertLayout(4, btn_layout)
 
+        if sys.platform == 'darwin':
+            # 隐藏 Windows 风格右侧按钮后，给最右侧反馈按钮保留边距
+            self.hBoxLayout.setContentsMargins(0, 0, 8, 0)
+
         self.issue_url: str = ""
         self.launcher_version: str = ""
         self.code_version: str = ""
@@ -193,16 +233,43 @@ class PhosTitleBar(SplitTitleBar):
             self.codeVersionButton,
             self.downloadQueueButton,
             self.questionButton,
-            self.minBtn,
-            self.maxBtn,
-            self.closeBtn,
         ]
+        if sys.platform != 'darwin':
+            self._home_shadow_targets.extend([
+                self.minBtn,
+                self.maxBtn,
+                self.closeBtn,
+            ])
         self._is_home_mode: bool = False
+        self._compact_chrome: bool = False
         self._code_version_click_times: list[float] = []
 
         self.codeVersionButton.clicked.connect(self._record_code_version_click)
 
         self.setProperty("homeMode", "false")
+
+    def set_compact_chrome(self, enable: bool) -> None:
+        """精简标题栏：隐藏左上角图标/标题与右上角版本、下载、反馈按钮（移入设置页）。"""
+        self._compact_chrome = enable
+        for widget in (
+            self.iconLabel,
+            self.titleLabel,
+            self.launchTagLabel,
+            self.launcherVersionButton,
+            self.codeVersionButton,
+            self.downloadQueueButton,
+            self.questionButton,
+        ):
+            if enable:
+                widget.hide()
+        if not enable:
+            self.iconLabel.show()
+            self.titleLabel.show()
+            self.downloadQueueButton.show()
+            self.questionButton.show()
+            self.launchTagLabel.setVisible(bool(self.launch_tag))
+            self.launcherVersionButton.setVisible(bool(self.launcher_version))
+            self.codeVersionButton.setVisible(bool(self.code_version))
 
     def setIcon(self, icon: QIcon):
         self.iconLabel.setPixmap(icon.pixmap(18, 18))
@@ -218,7 +285,7 @@ class PhosTitleBar(SplitTitleBar):
         """
         self.launcher_version = version
         self.launcherVersionButton.setText(f"ⓘ 启动器版本 {version}")
-        if version:
+        if version and not self._compact_chrome:
             self.launcherVersionButton.setVisible(True)
 
     def setCodeVersion(self, version: str) -> None:
@@ -229,7 +296,7 @@ class PhosTitleBar(SplitTitleBar):
         """
         self.code_version = version
         self.codeVersionButton.setText(f"ⓘ 代码版本 {version}")
-        if version:
+        if version and not self._compact_chrome:
             self.codeVersionButton.setVisible(True)
 
     def setLaunchTag(self, tag: str) -> None:
@@ -239,7 +306,7 @@ class PhosTitleBar(SplitTitleBar):
         @return:
         """
         self.launch_tag = tag
-        if tag:
+        if tag and not self._compact_chrome:
             self.launchTagLabel.setText(tag)
             self.launchTagLabel.setVisible(True)
         else:

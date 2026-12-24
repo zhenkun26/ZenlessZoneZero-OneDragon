@@ -13,53 +13,102 @@ from PySide6.QtGui import (
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView, QWidget
+from qfluentwidgets import isDarkTheme
 
+from one_dragon_qt.common.design_tokens import current_palette
+from one_dragon_qt.common.skin import DEFAULT_SKIN, SkinConfig, overlay_alpha_at
 from one_dragon_qt.utils.color_utils import extract_dominant_hue, hue_to_theme_color
 from one_dragon_qt.utils.image_utils import scale_pixmap_for_high_dpi
 
 DEFAULT_THEME_COLOR: tuple[int, int, int] = (64, 158, 255)
 
+# 首页标题与右侧图标恒为白色。浅色主题的底色遮罩会提亮封面，需要更深的阴影抵消。
+# 值为 (顶部, 右侧) 阴影的最大 Alpha
+DARK_SHADOW_ALPHA: tuple[int, int] = (110, 170)
+LIGHT_SHADOW_ALPHA: tuple[int, int] = (125, 205)
+
 
 class GradientOverlay(QWidget):
-    """Banner 顶部 + 右侧固定黑色阴影遮罩"""
+    """Banner 从上到下渐变透明遮罩 + 顶部/右侧可读性微阴影。"""
 
-    def __init__(self, parent=None):
+    def __init__(
+        self,
+        parent=None,
+        skin: SkinConfig | None = None,
+        show_edge_shadows: bool = True,
+    ):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._skin: SkinConfig = (skin or DEFAULT_SKIN).normalized()
+        self._show_edge_shadows: bool = show_edge_shadows
+
+    def set_skin(self, skin: SkinConfig) -> None:
+        """更新皮肤配置并重绘渐变遮罩。"""
+        self._skin = skin.normalized()
+        self.update()
 
     def paintEvent(self, event):
-        """绘制顶部和右侧固定黑色渐变遮罩"""
+        """绘制从上到下逐渐通透的底色渐变，并按需保留顶部与右侧图标可读性阴影。"""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         clip_path = QPainterPath()
         clip_path.addRect(self.rect())
         painter.setClipPath(clip_path)
 
-        # 顶部阴影高度压低，避免首页顶部发暗区域过厚
+        # 1. 核心纵向渐变：顶部保留角色清晰度，越往下透明度越高、自然融入页面底色
+        dark = isDarkTheme()
+        palette = current_palette(dark)
+        base_color = QColor(palette.surface_subtle)
+        top_color = QColor(base_color)
+        top_color.setAlpha(overlay_alpha_at(0.0, self._skin))
+        mid_color = QColor(base_color)
+        mid_color.setAlpha(overlay_alpha_at(0.5, self._skin))
+        bottom_color = QColor(base_color)
+        bottom_color.setAlpha(overlay_alpha_at(1.0, self._skin))
+
+        fade_gradient = QLinearGradient(0, 0, 0, max(1, self.height()))
+        fade_gradient.setColorAt(0.0, top_color)
+        fade_gradient.setColorAt(0.5, mid_color)
+        fade_gradient.setColorAt(1.0, bottom_color)
+        painter.fillRect(self.rect(), fade_gradient)
+
+        if not self._show_edge_shadows:
+            return
+
+        # 2. 顶部与右侧轻量阴影：保证标题栏和右侧快捷图标清晰可读
+        top_alpha, right_alpha = DARK_SHADOW_ALPHA if dark else LIGHT_SHADOW_ALPHA
         top_h = max(22, min(44, int(self.height() * 0.07)))
         right_w = max(76, min(120, int(self.width() * 0.1)))
 
         top_gradient = QLinearGradient(0, 0, 0, top_h)
-        top_gradient.setColorAt(0.0, QColor(0, 0, 0, 110))
+        top_gradient.setColorAt(0.0, QColor(0, 0, 0, top_alpha))
         top_gradient.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.fillRect(0, 0, self.width(), top_h, top_gradient)
 
         right_gradient = QLinearGradient(self.width() - right_w, 0, self.width(), 0)
         right_gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
-        right_gradient.setColorAt(1.0, QColor(0, 0, 0, 170))
+        right_gradient.setColorAt(1.0, QColor(0, 0, 0, right_alpha))
         painter.fillRect(self.width() - right_w, 0, right_w, self.height(), right_gradient)
 
 
 class Banner(QWidget):
-    """展示带有圆角的固定大小横幅小部件，支持图片和视频"""
+    """展示带有圆角的固定大小横幅小部件，支持图片、视频与皮肤渐变配置"""
 
-    def __init__(self, media_path: str, parent=None):
+    def __init__(
+        self,
+        media_path: str,
+        parent=None,
+        skin: SkinConfig | None = None,
+        show_edge_shadows: bool = True,
+    ):
         QWidget.__init__(self, parent)
         self.media_path = media_path
         self.is_video = False
         self.banner_image = None
         self.scaled_image = None
         self.theme_color: tuple[int, int, int] = DEFAULT_THEME_COLOR
+        self._skin: SkinConfig = (skin or DEFAULT_SKIN).normalized()
+        self._show_edge_shadows: bool = show_edge_shadows
 
         # 视频播放器组件
         self.media_player = None
@@ -70,11 +119,26 @@ class Banner(QWidget):
         self._video_fallback_image = None
 
         # 创建顶部渐变遮罩 widget
-        self._overlay = GradientOverlay(self)
+        self._overlay = GradientOverlay(
+            self,
+            skin=self._skin,
+            show_edge_shadows=self._show_edge_shadows,
+        )
         self._overlay.setGeometry(self.rect())
         self._overlay.show()
 
         self.set_media(media_path)
+
+    def set_skin(self, skin: SkinConfig) -> None:
+        """应用皮肤配置（后续自定义角色背景与透明度参数可直接调用）。"""
+        self._skin = skin.normalized()
+        if self._overlay is not None:
+            self._overlay.set_skin(self._skin)
+        if self._skin.background_path:
+            self.set_media(self._skin.background_path)
+        if self._skin.theme_color is not None:
+            self.theme_color = self._skin.theme_color
+        self.update()
 
     def set_media(self, media_path: str) -> None:
         """初始化媒体（图片或视频）"""

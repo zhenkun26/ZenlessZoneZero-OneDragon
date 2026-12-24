@@ -60,6 +60,10 @@ community_maintainers:
   contributions: QQ频道作者
 '# 其他贡献者（手动添加）': ''
 other_contributors:
+- name: macOS 版本🍎
+  members:
+  - zhenkun26
+  - baowendin（上游 PR 3179）
 - name: 模范好市民🏅
   members:
   - (#_#)

@@ -1,3 +1,5 @@
+import sys
+
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
 from one_dragon_qt.app.installer import InstallerWindowBase
 from one_dragon_qt.view.installer_interface import InstallerInterface
@@ -25,6 +27,9 @@ class ZInstallerWindow(InstallerWindowBase):
         """调整标题栏位置到左边"""
         self.titleBar.move(0, 0)
         self.titleBar.resize(self.width(), self.titleBar.height())
+        if sys.platform == 'darwin':
+            # 导航栏隐藏时标题栏从 x=0 开始，避开左侧原生红黄绿按钮
+            self.titleBar.hBoxLayout.setContentsMargins(76, 0, 8, 0)
 
     def resizeEvent(self, event):
         """重写窗口大小改变事件"""

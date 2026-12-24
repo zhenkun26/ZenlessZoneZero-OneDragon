@@ -77,6 +77,8 @@ try:
                 app_icon="logo.ico",
                 parent=parent,
             )
+            # 主窗口精简标题栏：隐藏左上角标题与右上角版本/下载/反馈（已移至「设置 → 关于与工具」）
+            self.titleBar.set_compact_chrome(True)
             self.ctx.listen_event(ContextInstanceEventEnum.instance_active.value, self._on_instance_active_event)
             self._context_event_signal: ContextEventSignal = ContextEventSignal()
             self._context_event_signal.instance_changed.connect(self._on_instance_active_signal)
@@ -99,13 +101,14 @@ try:
 
         # 继承初始化函数
         def init_window(self):
-            self.resize(1140, 760)  # 3:2比例
-
-            # 初始化位置
             screen = QApplication.primaryScreen()
             geometry = screen.availableGeometry()
             w, h = geometry.width(), geometry.height()
-            self.move(w // 2 - self.width() // 2, h // 2 - self.height() // 2)
+            # 默认 16:9 宽屏尺寸以完整展示背景图，同时不超过当前屏幕可用区域
+            win_w = min(1280, w)
+            win_h = min(720, h)
+            self.resize(win_w, win_h)
+            self.move(geometry.left() + (w - win_w) // 2, geometry.top() + (h - win_h) // 2)
 
             # 设置配置ID
             self.setObjectName("PhosWindow")
@@ -127,34 +130,51 @@ try:
             """创建和添加各个子界面"""
             super().create_sub_interface()
 
-            # 主页
-            from zzz_od.gui.view.home.home_interface import HomeInterface
-            self.home_interface = HomeInterface(self.ctx, parent=self)
-            self.add_sub_interface(self.home_interface)
+            # 主要页面放在导航栏可滚动的中段，否则全部入口的高度会成为窗口的最小高度
+            # 首页即「总览」（原「仪表盘」已移除）
+            from zzz_od.gui.view.overview.overview_interface import OverviewInterface
+            self.overview_interface = OverviewInterface(self.ctx, parent=self)
+            self.add_sub_interface(self.overview_interface, position=NavigationItemPosition.SCROLL)
 
             # 游戏助手
             from zzz_od.gui.view.game_assistant.game_assistant_interface import (
                 GameAssistantInterface,
             )
-            self.add_sub_interface(GameAssistantInterface(self.ctx, parent=self))
+            self.game_assistant_interface = GameAssistantInterface(self.ctx, parent=self)
+            self.add_sub_interface(self.game_assistant_interface, position=NavigationItemPosition.SCROLL)
 
             # 一条龙
             from zzz_od.gui.view.one_dragon.zzz_one_dragon_interface import (
                 ZOneDragonInterface,
             )
-            self.add_sub_interface(ZOneDragonInterface(self.ctx, parent=self))
+            self.one_dragon_interface = ZOneDragonInterface(self.ctx, parent=self)
+            self.add_sub_interface(self.one_dragon_interface, position=NavigationItemPosition.SCROLL)
 
             # 应用运行
             from zzz_od.gui.view.standalone.zzz_standalone_app_interface import (
                 ZStandaloneAppInterface,
             )
-            self.add_sub_interface(ZStandaloneAppInterface(self.ctx, parent=self))
+            self.standalone_interface = ZStandaloneAppInterface(self.ctx, parent=self)
+            self.add_sub_interface(self.standalone_interface, position=NavigationItemPosition.SCROLL)
 
             # 画中画
             if sys.platform == 'win32':
                 from one_dragon_qt.widgets.pip_button import PipButton
                 self.pip_btn = PipButton(self.ctx, parent=self)
-                self.add_nav_widget(self.pip_btn)
+                self.add_nav_widget(self.pip_btn, position=NavigationItemPosition.SCROLL)
+
+            # 帮助文档（内嵌三栏阅读器）
+            from one_dragon_qt.view.help_interface import HelpInterface
+            self.help_interface = HelpInterface(
+                self.ctx,
+                parent=self,
+                guides=('tools/macos/README.md',) if sys.platform == 'darwin' else (),
+                public_docs=('game/gameplay/',),
+            )
+            self.add_sub_interface(
+                self.help_interface,
+                position=NavigationItemPosition.BOTTOM,
+            )
 
             # 点赞
             from one_dragon_qt.view.like_interface import LikeInterface
@@ -214,12 +234,32 @@ try:
                 position=NavigationItemPosition.BOTTOM,
             )
 
+            self._init_backdrop()
+
             # 连接导航变化信号
             self.stackedWidget.currentChanged.connect(self._on_navigation_changed)
+
+        def _init_backdrop(self) -> None:
+            """总览、游戏助手、一条龙与应用运行共用同一份背景。"""
+            from zzz_od.gui.background_download import BackgroundImageDownloader
+            from zzz_od.gui.page_backdrop import PageBackdrop
+
+            task_pages = (self.game_assistant_interface, self.one_dragon_interface, self.standalone_interface)
+            for page in task_pages:
+                page.set_backdrop_mode(True)
+            self._backdrop_pages = (self.overview_interface, *task_pages)
+            self.page_backdrop = PageBackdrop(
+                self.ctx, self.areaWidget, self.stackedWidget, BackgroundImageDownloader,
+            )
+            self.page_backdrop.set_active(self.stackedWidget.currentWidget() in self._backdrop_pages)
 
         def _on_navigation_changed(self, index):
             """导航变化时的处理"""
             self._last_stack_idx = index
+            current = self.stackedWidget.currentWidget()
+            self.page_backdrop.set_active(current in self._backdrop_pages)
+            if current is self.overview_interface:
+                self.check_resource_updates()
 
         def _apply_developer_mode_visibility(self) -> None:
             """刷新绝区零开发工具导航和通用高级控件。"""
@@ -256,6 +296,7 @@ try:
             self.titleBar.setLauncherVersion(versions[0])
             self.titleBar.setCodeVersion(versions[1])
             self.titleBar.setLaunchTag(versions[2])
+            self.overview_interface.refresh_snapshot()
 
         def _check_first_run(self):
             """首次运行时显示防倒卖弹窗"""
@@ -277,6 +318,7 @@ try:
             super().closeEvent(event)
             if not event.isAccepted():
                 return
+            self.page_backdrop.shutdown()
             if hasattr(self, 'plugin_interface') and self.plugin_interface is not None:
                 self.plugin_interface.shutdown()
             if hasattr(self, 'pip_btn') and self.pip_btn:
@@ -318,8 +360,12 @@ def main() -> None:
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
 
     if sys.platform == 'darwin':
+        from qfluentwidgets import setFontFamilies
+
+        from one_dragon_qt.common.design_tokens import platform_font_families
         from zzz_od.macos.desktop import MacDesktopContext
 
+        setFontFamilies(platform_font_families())
         _ctx = MacDesktopContext()
         app.setApplicationName('绝区零一条龙')
     else:
@@ -331,11 +377,13 @@ def main() -> None:
     # 创建并显示主窗口
     w = AppWindow(_ctx)
 
-    w.show()
+    # 默认最大化打开（保留 1280×720 作为取消最大化时的窗口尺寸）
+    w.showMaximized()
     w.activateWindow()
 
     # 加载配置
     init_runner = CtxInitRunner(_ctx, w)
+    init_runner.initialized.connect(w.overview_interface.refresh_snapshot)
     init_runner.start()
 
     # 启动应用程序事件循环

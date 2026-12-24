@@ -6,6 +6,7 @@ from one_dragon_qt.view.setting.setting_custom_interface import SettingCustomInt
 from one_dragon_qt.view.setting.setting_push_interface import SettingPushInterface
 from one_dragon_qt.widgets.pivot_navi_interface import PivotNavigatorInterface
 from zzz_od.context.zzz_context import ZContext
+from zzz_od.gui.view.setting.setting_about_interface import SettingAboutInterface
 
 if sys.platform == 'darwin':
     from zzz_od.macos.desktop import MacSettingEnvInterface as SettingEnvInterface
@@ -31,3 +32,5 @@ class AppSettingInterface(PivotNavigatorInterface):
         self.add_sub_interface(SettingEnvInterface(ctx=self.ctx))
         self.add_sub_interface(SettingPushInterface(ctx=self.ctx))
         self.add_sub_interface(SettingCustomInterface(ctx=self.ctx))
+        self.about_interface = SettingAboutInterface(ctx=self.ctx)
+        self.add_sub_interface(self.about_interface)

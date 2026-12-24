@@ -50,9 +50,9 @@ def check_pre_flight(ctx: ZContext) -> list[tuple[str, str, str | None]]:
 
     if not yolo_config_utils.is_model_existed('flash_classifier', ctx.model_config.flash_classifier):
         issues.append((
-            '闪光识别模型未下载 - 请在「设置 → 资源下载」中下载',
-            'app_setting_interface',
-            'resource_download_interface',
+            '闪光识别模型未下载 - 请在「资源管理」中下载',
+            'resource_manager_interface',
+            None,
         ))
 
     return issues
