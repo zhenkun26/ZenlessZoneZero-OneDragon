@@ -4,7 +4,7 @@
 
 ## 1. 后台检查
 
-本节适用于包含 `background` 子命令的版本。下方安装示例中的上游分支可能尚未包含这些改动。使用已安装依赖和模型的项目目录，在终端运行。无需启动本机服务。需要指定游戏所在的扩展显示器时，见[副屏用法](#13-将后台任务限定在副屏)。若只需要[离线回放录像店](#12-录像店已营业分支的离线回放)，请直接前往第 1.2 节，无需完成下面的实机准备。
+本节适用于包含 `background` 子命令的版本，按[安装步骤](#3--安装)取得的分支已经包含。上游 PR 的分支没有这些命令。使用已安装依赖和模型的项目目录，在终端运行。无需启动本机服务。需要指定游戏所在的扩展显示器时，见[副屏用法](#13-将后台任务限定在副屏)。若只需要[离线回放录像店](#12-录像店已营业分支的离线回放)，请直接前往第 1.2 节，无需完成下面的实机准备。
 
 1. 打开已登录的国服云·绝区零，使用普通窗口。默认从大世界开始，选择 `--reconnect` 时也可从云大厅或闲置断开页开始。保持窗口在**同一个桌面**，不要最小化、隐藏或移到其他空间。
 2. 关闭一条龙桌面界面和本机服务，切到终端或其他应用。保持游戏在后台。启动命令的终端需要辅助功能、屏幕录制和模拟输入权限。
@@ -121,7 +121,7 @@ tools/macos/onedragon background status --display secondary
 
 ```sh
 mkdir -p ~/Developer && cd ~/Developer
-git clone --branch feat/cloud-client-macos-v2 https://github.com/alibaba-miji/ZenlessZoneZero-OneDragon.git
+git clone --branch work/mac-input-lifecycle https://github.com/zhenkun26/ZenlessZoneZero-OneDragon.git
 cd ZenlessZoneZero-OneDragon
 tools/macos/setup.sh
 tools/macos/onedragon gui
@@ -173,12 +173,11 @@ tools/macos/onedragon status
 
 ## 6. 🧪 开发测试（可选）
 
-在项目根目录检出配套测试并运行完整回归。
+在项目根目录检出配套测试并运行完整回归。主仓与测试仓使用同名分支，更新时需要一起拉取。
 
 ```sh
 tools/macos/setup.sh --dev
-git clone --branch feat/cloud-client-macos-v2 https://github.com/alibaba-miji/zzz-od-test.git zzz-od-test
-git -C zzz-od-test switch --detach 5ab29a17647900d38257aa0df194b93fb4414928
+git clone --branch work/mac-input-lifecycle https://github.com/zhenkun26/zzz-od-test.git zzz-od-test
 tools/macos/onedragon test -q
 ```
 
@@ -195,7 +194,7 @@ PYTHONPATH="$PWD/src" .install/macos/env/bin/python -B tools/macos/benchmark_cap
 
 ## 7. 🧹 更新与卸载
 
-- **从旧分支迁移**　原 `feat/macos-cloud-client` 或 `feat/cloud-client-macos` 用户先退出桌面应用、停止服务，备份 `config/` 和自定义画面。工作区干净后执行 `git fetch origin`、`git switch feat/cloud-client-macos-v2`、`tools/macos/setup.sh`。如编辑过旧版内置云画面，请对照 `src/zzz_od/cloud/screen_info/` 合入自己的修改。
+- **从上游分支迁移**　原 `feat/macos-cloud-client`、`feat/cloud-client-macos` 或 `feat/cloud-client-macos-v2` 用户先退出桌面应用、停止服务，备份 `config/` 和自定义画面。工作区干净后依次执行 `git remote set-url origin https://github.com/zhenkun26/ZenlessZoneZero-OneDragon.git`、`git fetch origin`、`git switch work/mac-input-lifecycle`、`tools/macos/setup.sh`。如编辑过旧版内置云画面，请对照 `src/zzz_od/cloud/screen_info/` 合入自己的修改。
 - **更新**　退出桌面应用、关闭服务，备份 `config/` 和自定义资源。在项目目录执行 `git pull --ff-only`、`tools/macos/setup.sh`，再重新打开。
 - **卸载**　退出应用、关闭服务。用 `cat .install/macos/gui-path` 和 `dirname "$(readlink .install/macos/qt-plugins)"` 查到应用与本项目的 Qt 缓存，将这两项和项目中的 `.install/macos/` 移到废纸篓即可删除运行环境。若也要移除模型和源码，备份 `config/` 和自定义资源后再删除项目目录。
 
