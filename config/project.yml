@@ -1,6 +1,7 @@
 project_name: "ZenlessZoneZero-OneDragon"
 python_version: "3.11"
 github_homepage: "https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon"
+issue_url: "https://github.com/zhenkun26/ZenlessZoneZero-OneDragon/issues"
 manifest_path: "deploy/module_manifest.py"
 game_executable_name: "ZenlessZoneZero.exe"
 screen_standard_width: 1920

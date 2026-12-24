@@ -158,10 +158,8 @@ class HelpInterface(BaseInterface):
         self._toc_list.currentItemChanged.connect(self._on_toc_item_selected)
         side_layout.addWidget(self._toc_list, 2)
 
-        homepage = self._project_url('github_homepage', 'https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon')
-        feedback_url = f'{homepage.rstrip("/")}/issues'
         self._feedback_btn = HyperlinkButton(
-            url=feedback_url,
+            url=self._project_url('issue_url'),
             text=gt('没找到答案？上报问题'),
             parent=self._side_panel,
             icon=FluentIcon.CHAT,

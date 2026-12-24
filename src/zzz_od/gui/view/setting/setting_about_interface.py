@@ -140,11 +140,4 @@ class SettingAboutInterface(VerticalScrollInterface):
             opener()
 
     def _on_open_feedback(self) -> None:
-        tb = self._title_bar()
-        url = getattr(tb, 'issue_url', '') or ''
-        if not url and hasattr(self.ctx, 'project_config'):
-            homepage = getattr(self.ctx.project_config, 'github_homepage', '')
-            if homepage:
-                url = f'{homepage.rstrip("/")}/issues'
-        if url:
-            QDesktopServices.openUrl(QUrl(url))
+        QDesktopServices.openUrl(QUrl(self.ctx.project_config.issue_url))

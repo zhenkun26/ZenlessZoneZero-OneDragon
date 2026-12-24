@@ -45,7 +45,7 @@ class AppWindowBase(PhosWindow):
         # 隐藏启动页面
         self.splashScreen.finish()
 
-        self.titleBar.issue_url = f"{project_config.github_homepage}/issues"
+        self.titleBar.issue_url = project_config.issue_url
 
     def create_sub_interface(self) -> None:
         """

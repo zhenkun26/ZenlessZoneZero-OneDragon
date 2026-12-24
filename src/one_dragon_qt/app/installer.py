@@ -41,4 +41,4 @@ class InstallerWindowBase(AppWindowBase):
 
         # 设置参数
         self.titleBar.setInstallerVersion(__version__)
-        self.titleBar.issue_url = f"{self.ctx.project_config.github_homepage}/issues"
+        self.titleBar.issue_url = self.ctx.project_config.issue_url
